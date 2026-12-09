@@ -1,0 +1,263 @@
+:root {
+  --chrome: #142d36f2;
+  --chrome-line: #7ba4a15c;
+  --chrome-text: #f3f8eb;
+  --chrome-muted: #b6d0cd;
+  --chrome-accent: #a8dec7;
+  --chrome-shadow: 0 9px 28px #132a3757;
+  background: #54a2a5;
+}
+
+.top-hud .window,
+.build-toolbar,
+.camera-view {
+  background: var(--chrome);
+  border-color: var(--chrome-line);
+  box-shadow: var(--chrome-shadow);
+  color: var(--chrome-text);
+}
+.top-hud { gap: 10px; }
+.top-hud .brand-mark {
+  background: #a5dfc6;
+  color: #183b40;
+  box-shadow: none;
+}
+.top-hud .brand-caption,
+.top-hud .brand-chevron,
+.top-hud .metric-label,
+.top-hud .calendar-year,
+.top-hud .clock strong small,
+.top-hud .city-metric strong small,
+.top-hud .speed-control button { color: var(--chrome-muted); }
+.top-hud .city-brand:hover .brand-chevron,
+.top-hud .metric-label svg { color: var(--chrome-accent); }
+.top-hud .city-metric + .city-metric::before { background: #8ab2ad3a; }
+.top-hud .city-metric:hover,
+.top-hud .square-button:hover,
+.top-hud .speed-control button:hover { background: #365564; }
+.top-hud .speed-control button.active { background: var(--chrome-accent); color: #18363a; }
+.top-hud .positive { color: #a7dfc5; }
+.top-hud .negative { color: #ffba9e; }
+
+.build-toolbar {
+  padding: 8px 9px;
+  gap: 3px;
+  border-radius: 15px;
+}
+.build-toolbar button { color: #deecea; }
+.build-toolbar button:hover { background: #3b5863; }
+.build-toolbar button.active { color: #f4fff1; background: #52787c; box-shadow: inset 0 0 0 1px #c6efe472; }
+.build-toolbar button[data-tool="select"].active .tool-glyph { color: #1d3844; background: #c3e6da; }
+.build-toolbar .tool-glyph { border-radius: 8px; }
+.build-panel { box-shadow: 0 9px 26px #1538323c; }
+.demand-example,
+.example-open {
+  margin-top: 11px;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #c0ddd0;
+  border-radius: 9px;
+  background: #e4f1e8;
+  color: #2d5b4d;
+  font-size: .8125rem;
+  font-weight: 720;
+}
+.demand-example:hover,
+.example-open:hover { background: #d4eade; }
+.demand { width: 226px; }
+
+.camera-view {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 11px;
+}
+.camera-view button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  border-radius: 7px;
+  font-size: .8125rem;
+  font-weight: 680;
+}
+.camera-view button:hover { background: #3b5863; }
+.camera-view button[aria-pressed="true"] { color: #173942; background: #a8dec7; }
+.minimap { background: #edf6e7; border-color: #b5d0c3; }
+.minimap-area { background: #57a9ac; }
+.example-status {
+  position: absolute;
+  z-index: 4;
+  left: var(--left);
+  bottom: var(--bottom);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  font-size: .875rem;
+  color: #244952;
+}
+.example-status > svg { color: #4b8370; }
+.example-return {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  border-radius: 7px;
+  padding: 7px;
+  background: #e1eee3;
+  color: #285646;
+  font-weight: 740;
+}
+.example-return:hover { background: #d1e9db; }
+
+.dashboard-indicators {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin: 4px 0 10px;
+}
+.dashboard-indicators button {
+  --indicator: #376f65;
+  --indicator-tint: #ddede3;
+  display: grid;
+  justify-items: start;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 7px;
+  border: 1px solid var(--indicator-tint);
+  border-radius: 8px;
+  text-align: left;
+  background: #fcfcf4;
+  color: var(--indicator);
+}
+.dashboard-indicators button[data-indicator="power"] {
+  --indicator: #845b23;
+  --indicator-tint: #f4e7c6;
+}
+.dashboard-indicators button[data-indicator="water"] {
+  --indicator: #226784;
+  --indicator-tint: #d7edf3;
+}
+.dashboard-indicators button:hover { background: var(--indicator-tint); }
+.dashboard-indicators span { white-space: nowrap; font-size: .75rem; font-weight: 680; }
+.dashboard-indicators strong { font: 730 1.125rem/1 system-ui, sans-serif; }
+.dashboard-indicators strong small { font-size: .7em; }
+.dashboard-indicators button > i { width: 100%; height: 4px; background: var(--indicator-tint); border-radius: 4px; overflow: hidden; }
+.dashboard-indicators i > i { display: block; height: 100%; background: var(--indicator); }
+
+@media (max-width: 1110px) {
+  .top-hud { gap: 6px; }
+  .demand { width: 189px; }
+  .example-status {
+    flex-direction: column;
+    align-items: flex-start;
+    bottom: calc(var(--bottom) + 79px);
+  }
+  .example-status > svg { display: none; }
+}
+@media (max-width: 680px) {
+  .build-toolbar { padding: 3px; gap: 1px; }
+  .camera-view button { font-size: .75rem; }
+  .example-status { font-size: .8125rem; }
+}
+
+/* Compact controls keep the shoreline and road network in view. */
+:root {
+  --chrome: #203d49f2;
+  --chrome-line: #29485640;
+  --chrome-accent: #b9eade;
+  --chrome-shadow: 0 4px 12px #15374732;
+  background: #559eb7;
+}
+.top-hud .window {
+  background: #eff9eeed;
+  border-color: #d0e4de;
+  color: #213d48;
+}
+.top-hud .city-brand,
+.top-hud .metrics,
+.top-hud .clock-group {
+  height: 54px;
+}
+.top-hud .brand-caption,
+.top-hud .brand-chevron,
+.top-hud .metric-label,
+.top-hud .calendar-year,
+.top-hud .clock strong small,
+.top-hud .city-metric strong small,
+.top-hud .speed-control button,
+.top-hud .metric-label svg { color: #486871; }
+.top-hud .positive { color: #286e54; }
+.top-hud .negative { color: #a54448; }
+.top-hud .city-metric:hover,
+.top-hud .square-button:hover,
+.top-hud .speed-control button:hover { background: #d8eee4; }
+.top-hud .speed-control button.active { background: #254653; color: #f4fbf1; }
+
+@media (min-width: 881px) and (min-height: 690px) {
+  .build-toolbar {
+    top: 50%;
+    bottom: auto;
+    left: var(--left);
+    transform: translateY(-50%);
+    flex-direction: column;
+    padding: 5px;
+    gap: 2px;
+    border-radius: 18px;
+  }
+  .build-toolbar button { width: 54px; height: 50px; gap: 2px; }
+  .build-toolbar button[data-tool] { margin: 0; }
+  .build-toolbar .tool-glyph { width: 26px; height: 24px; border-radius: 8px; }
+  .build-toolbar .tool-glyph svg { width: 16px; height: 16px; }
+  .build-panel {
+    top: 50%;
+    bottom: auto;
+    left: calc(var(--left) + 75px);
+    transform: translateY(-50%);
+    width: min(395px, calc(100% - 115px));
+  }
+  .side-panel { left: calc(var(--left) + 75px); }
+}
+@media (max-width: 680px) {
+  .top-hud .metrics { height: 49px; }
+}
+
+.land-parcel-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  max-height: 8.5rem;
+  overflow-y: auto;
+  margin-block: 0.65rem;
+}
+
+.land-parcel-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.4rem;
+  border: 1px solid #59746665;
+  border-radius: 0.35rem;
+  color: inherit;
+  background: #ffffff78;
+  font-size: 0.875rem;
+}
+
+.land-parcel-list button[aria-pressed="true"] {
+  background: #e7d89e;
+  border-color: #867027;
+}
+
+.build-panel .solid:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

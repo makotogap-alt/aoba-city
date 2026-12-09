@@ -1,0 +1,84 @@
+.tutorial {
+  position: absolute;
+  z-index: 4;
+  top: calc(var(--top) + 83px);
+  left: var(--left);
+  width: 296px;
+  max-width: calc(100% - var(--left) - var(--right));
+  padding: 13px;
+}
+.tutorial-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tutorial-header h2 {
+  flex: 1;
+  margin-left: 3px;
+  font-size: .875rem;
+  font-weight: 750;
+}
+.tutorial-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 13px 0 8px;
+  color: var(--subtle);
+  font: 650 .75rem/1 system-ui, sans-serif;
+}
+.tutorial-progress progress {
+  appearance: none;
+  flex: 1;
+  height: 6px;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #e9e4d1;
+  color: var(--jade);
+}
+.tutorial-progress progress::-webkit-progress-bar { background: #e9e4d1; }
+.tutorial-progress progress::-webkit-progress-value { background: var(--jade); }
+.tutorial-progress progress::-moz-progress-bar { background: var(--jade); }
+.tutorial h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1rem;
+  font-weight: 760;
+}
+.tutorial p {
+  color: var(--subtle);
+  margin: 5px 0 12px;
+  font-size: .875rem;
+  line-height: 1.6;
+}
+.tutorial .solid { font-size: .875rem; min-height: 38px; }
+.tutorial .solid:disabled { background: #dce8da; color: #3d6252; opacity: 1; }
+.tutorial-skip {
+  display: block;
+  margin: 6px auto -5px;
+  min-height: 30px;
+  padding: 0 10px;
+  color: var(--subtle);
+  font-size: .8125rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tutorial-skip:hover { color: var(--ink); }
+.game:has(.side-panel) .tutorial {
+  left: auto;
+  right: var(--right);
+  top: calc(var(--top) + 240px);
+}
+
+@media (max-width: 1100px) {
+  .tutorial { width: 254px; }
+}
+@media (max-width: 680px) {
+  .tutorial { top: calc(var(--top) + 115px); }
+  .game:has(.side-panel) .tutorial { top: calc(var(--top) + 115px); }
+  .game:has(.tutorial) .demand { display: none; }
+}
+@media (max-height: 630px) and (min-width: 681px) {
+  .game:has(.side-panel) .tutorial { top: calc(var(--top) + 83px); right: auto; left: calc(var(--left) + 320px); }
+}

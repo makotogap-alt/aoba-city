@@ -1,0 +1,182 @@
+import { FACILITIES, ROADS, ZONES } from './config'
+import { parcelById } from './MapSystem'
+import { emptyIncidentState } from './IncidentStatus'
+import type { ActionResult, GameState } from './types'
+
+const VERSION = 1
+const STORAGE_KEY = 'aoba-city-save-v1'
+const MAX_SAVE_SIZE = 8_000_000
+const BUILDING_KINDS = new Set([
+  ...Object.keys(ZONES), ...Object.keys(FACILITIES),
+  'harbor', 'hall', 'boathouse', 'farm', 'cottage', 'greenhouse', 'plaza', 'lighthouse',
+])
+const MAP_TERRAIN = new Set(['grass', 'forest', 'sand', 'water'])
+const DENSITIES = new Set(['low', 'medium', 'high'])
+const METRIC_KEYS = [
+  'population', 'jobs', 'employed', 'unemployed', 'households', 'happiness', 'health', 'education',
+  'income', 'housing', 'monthBalance', 'taxIncome', 'maintenance', 'power', 'water',
+]
+
+type Fields = Record<string, unknown>
+const object = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value)
+const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const integer = (value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number => number(value) && Number.isInteger(value) && value >= min && value <= max
+const unit = (value: unknown): value is number => number(value) && value >= 0 && value <= 1
+const text = (value: unknown): value is string => typeof value === 'string' && value.length <= 128
+const member = (values: Set<string>, value: unknown): value is string => typeof value === 'string' && values.has(value)
+const ownKey = (keys: object, value: unknown): value is string => typeof value === 'string' && Object.hasOwn(keys, value)
+
+function coordinates(value: unknown, width: number, height: number): value is Fields & { x: number; y: number } {
+  return object(value) && integer(value.x, 0, width - 1) && integer(value.y, 0, height - 1)
+}
+
+function validTile(value: unknown): value is Fields {
+  if (!object(value) || !member(MAP_TERRAIN, value.terrain) || !number(value.elevation) || !unit(value.forest)) return false
+  if (value.zone !== undefined && !ownKey(ZONES, value.zone)) return false
+  if (value.density !== undefined && value.density !== 'auto' && !member(DENSITIES, value.density)) return false
+  if (value.building !== undefined && !integer(value.building, 1)) return false
+  if (value.road === undefined) return true
+  const road = value.road
+  return object(road) && ownKey(ROADS, road.kind) && number(road.speed) && road.speed > 0 && road.speed <= 200
+    && (road.direction === 'forward' || road.direction === 'reverse' || road.direction === 'both')
+    && (road.signal === 'auto' || road.signal === 'on' || road.signal === 'off')
+    && integer(road.links, 0, 255) && integer(road.heading, 0, 7) && integer(road.builtAt, -999)
+}
+
+function validBuilding(building: unknown, width: number, height: number): building is Fields & {
+  x: number; y: number; width: number; height: number; id: number;
+} {
+  if (!coordinates(building, width, height)) return false
+  return integer(building.id, 1) && member(BUILDING_KINDS, building.kind)
+    && integer(building.width, 1, width - building.x) && integer(building.height, 1, height - building.y)
+    && member(DENSITIES, building.density) && integer(building.level, 1, 3) && integer(building.variant)
+    && integer(building.builtAt, -999) && integer(building.readyAt, building.builtAt)
+    && integer(building.capacity) && integer(building.occupants, 0, building.capacity) && unit(building.condition)
+    && (building.name === undefined || text(building.name))
+    && (building.entrance === undefined || coordinates(building.entrance, width, height))
+    && (building.scenic === undefined || typeof building.scenic === 'boolean')
+}
+
+function validIncidents(value: unknown, day: number, width: number, height: number): boolean {
+  if (value === undefined) return true
+  if (!object(value) || !integer(value.nextId, 1) || !integer(value.revision)) return false
+  const { active, recent, impacts, totals, nextId } = value
+  if (!Array.isArray(active) || !Array.isArray(recent) || !object(impacts) || !object(totals)) return false
+  const ids = new Set<number>()
+  const validOrigin = (entry: Fields) => integer(entry.buildingId, 1) && coordinates(entry.origin, width, height)
+    && (entry.kind === 'medical' || entry.kind === 'crime')
+  for (const entry of active) {
+    if (!object(entry) || !validOrigin(entry) || !integer(entry.id, 1, nextId - 1) || ids.has(entry.id)
+      || !integer(entry.createdAt, 0, day) || typeof entry.urgent !== 'boolean') return false
+    ids.add(entry.id)
+    if (entry.status === 'waiting') {
+      if (entry.resolvesAt !== undefined || entry.facilityId !== undefined) return false
+    } else {
+      if (!integer(entry.resolvesAt, entry.createdAt + 1)) return false
+      if (entry.status === 'local') {
+        if (!integer(entry.facilityId, 1)) return false
+      } else if (entry.status !== 'regional' || entry.facilityId !== undefined) return false
+    }
+  }
+  let previousDay = 0
+  for (const entry of recent) {
+    if (!object(entry) || !validOrigin(entry) || !integer(entry.day, previousDay, day)
+      || (entry.outcome !== 'local' && entry.outcome !== 'regional' && entry.outcome !== 'unresolved')) return false
+    previousDay = entry.day
+  }
+  if (!Object.entries(impacts).every(([id, impact]) => /^\d+$/.test(id) && integer(Number(id), 1)
+    && object(impact) && unit(impact.health) && unit(impact.safety))) return false
+  return ['medical', 'crime'].every(kind => {
+    const group = totals[kind]
+    return object(group) && integer(group.created) && integer(group.resolved) && integer(group.unresolved)
+      && integer(group.regionalResolved, 0, group.resolved)
+  })
+}
+
+function validState(value: unknown): value is GameState {
+  if (!object(value) || !integer(value.seed, 0, 0xffffffff) || !text(value.name) || !integer(value.day) || !number(value.funds)) return false
+  if (!integer(value.nextBuildingId, 1) || !integer(value.revision) || !integer(value.terrainRevision) || !integer(value.roadRevision)) return false
+  const { map, buildings, history, taxes, metrics } = value
+  if (!object(map) || !integer(map.width, 1, 256) || !integer(map.height, 1, 256)) return false
+  const { width, height, playable, center, tiles, landmarks, startingConnection, purchasedParcels } = map
+  if (!validIncidents(value.incidents, value.day, width, height)) return false
+  if (!coordinates(playable, width, height) || !integer(playable.width, 1, width - playable.x)
+    || !integer(playable.height, 1, height - playable.y) || !object(center) || !number(center.x) || !number(center.y)) return false
+  if (!Array.isArray(tiles) || tiles.length !== width * height || !tiles.every(validTile)) return false
+  if (value.expansionSavings !== undefined && (!number(value.expansionSavings) || value.expansionSavings < 0)) return false
+  if (purchasedParcels !== undefined && (!Array.isArray(purchasedParcels)
+    || new Set(purchasedParcels).size !== purchasedParcels.length
+    || !purchasedParcels.every(id => typeof id === 'string' && parcelById(map as unknown as GameState['map'], id)))) return false
+  if (startingConnection !== undefined && !coordinates(startingConnection, width, height)) return false
+  if (!Array.isArray(landmarks) || !landmarks.every((mark: unknown) => object(mark) && text(mark.name)
+    && number(mark.x) && number(mark.y) && (mark.kind === 'water' || mark.kind === 'land'))) return false
+  if (!Array.isArray(buildings) || buildings.length > tiles.length) return false
+  const occupied = new Map<number, { x: number; y: number; width: number; height: number }>()
+  for (const building of buildings) {
+    if (!validBuilding(building, width, height) || occupied.has(building.id) || building.id >= value.nextBuildingId) return false
+    occupied.set(building.id, building)
+    for (let y = building.y; y < building.y + building.height; y++) {
+      for (let x = building.x; x < building.x + building.width; x++) {
+        if (tiles[y * width + x].building !== building.id) return false
+      }
+    }
+  }
+  for (let index = 0; index < tiles.length; index++) {
+    const id = tiles[index].building
+    if (id === undefined) continue
+    if (!integer(id, 1)) return false
+    const building = occupied.get(id)
+    const x = index % width
+    const y = Math.floor(index / width)
+    if (!building || x < building.x || y < building.y || x >= building.x + building.width || y >= building.y + building.height) return false
+  }
+  if (!Array.isArray(history) || !history.every((month: unknown) => object(month)
+    && integer(month.day) && number(month.income) && number(month.expenses) && number(month.balance))) return false
+  if (!object(taxes) || !Object.keys(ZONES).every((kind) => integer(taxes[kind], 0, 30))) return false
+  if (!object(metrics) || !METRIC_KEYS.every((key) => number(metrics[key]))) return false
+  const demand = metrics.demand
+  return object(demand) && Object.keys(ZONES).every((kind) => unit(demand[kind]))
+}
+
+export function serializeGame(state: GameState): string {
+  return JSON.stringify({ version: VERSION, state })
+}
+
+export function deserializeGame(data: string): GameState | null {
+  if (data.length > MAX_SAVE_SIZE) return null
+  try {
+    const value: unknown = JSON.parse(data)
+    if (!object(value) || value.version !== VERSION || !validState(value.state)) return null
+    value.state.incidents ??= emptyIncidentState()
+    value.state.expansionSavings ??= Math.max(0, value.state.history.reduce((sum, month) => sum + month.balance, 0))
+    return value.state
+  } catch {
+    return null
+  }
+}
+
+export function saveGame(state: GameState): ActionResult {
+  try {
+    localStorage.setItem(STORAGE_KEY, serializeGame(state))
+    return { ok: true, message: 'このブラウザに都市を保存しました。' }
+  } catch {
+    return { ok: false, message: '保存領域を利用できません。セーブデータをファイルに書き出せます。' }
+  }
+}
+
+export function loadGame(): GameState | null {
+  try {
+    const data = localStorage.getItem(STORAGE_KEY)
+    return data ? deserializeGame(data) : null
+  } catch {
+    return null
+  }
+}
+
+export function hasSave(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEY) !== null
+  } catch {
+    return false
+  }
+}

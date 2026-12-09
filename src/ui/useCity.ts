@@ -1,0 +1,483 @@
+import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { createExampleCity } from '../sim/ExampleCity'
+import { GameSystem } from '../sim/GameSystem'
+import { TrafficSystem } from '../sim/TrafficSystem'
+import { GAME_CONFIG, ROADS } from '../sim/config'
+import { deserializeGame, loadGame, saveGame, serializeGame } from '../sim/SaveSystem'
+import { RenderSystem } from '../render/RenderSystem'
+import type {
+  ActionResult, Demolition, Density, Direction, FacilityKind, Overlay, Point,
+  RenderPreview, RoadKind, Signal, Speed, Tool, TutorialHint, ZoneKind,
+} from '../sim/types'
+import { toolList } from './catalog'
+
+export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 'settings' | 'help'
+type ZoneMode = 'rectangle' | 'brush' | 'building'
+type RoadMode = 'build' | 'upgrade'
+type Message = { text: string; ok: boolean; id: number }
+type Gesture = {
+  id: number; start: Point; last: Point; startClient: Point; client: Point;
+  panning: boolean; moved: boolean; points: Map<string, Point>;
+}
+
+const pointKey = ({ x, y }: Point) => `${x}:${y}`
+const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
+const rectangle = (a: Point, b: Point) => {
+  const points: Point[] = []
+  for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) {
+    for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) points.push({ x, y })
+  }
+  return points
+}
+const brushTo = (points: Map<string, Point>, from: Point, to: Point, brush: number) => {
+  const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), 1)
+  const radius = brush - 1
+  for (let step = 0; step <= steps; step++) {
+    const x = Math.round(from.x + (to.x - from.x) * step / steps)
+    const y = Math.round(from.y + (to.y - from.y) * step / steps)
+    for (const point of rectangle({ x: x - radius, y: y - radius }, { x: x + radius, y: y + radius })) {
+      points.set(pointKey(point), point)
+    }
+  }
+}
+
+export function useCity() {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const model = useRef<GameSystem | null>(null)
+  const renderer = useRef<RenderSystem | null>(null)
+  const traffic = useRef<TrafficSystem | null>(null)
+  const tutorialHint = useRef<TutorialHint | undefined>(undefined)
+  const tutorialSaves = useRef(new WeakMap<GameSystem, number>())
+  const exampleReturn = useRef<{
+    city: GameSystem; speed: Speed; saved: boolean; camera?: { x: number; y: number; zoom: number };
+  } | null>(null)
+  if (!model.current) model.current = new GameSystem()
+  if (!traffic.current) traffic.current = new TrafficSystem()
+
+  const [, setRevision] = useState(0)
+  const refresh = () => setRevision(revision => revision + 1)
+  const [speed, setSpeed] = useState<Speed>(1)
+  const [tool, setTool] = useState<Tool>('select')
+  const [side, setSide] = useState<Side | null>(null)
+  const [selected, setSelected] = useState<Point | null>(null)
+  const [overlay, setOverlay] = useState<Overlay>('none')
+  const [zoneKind, setZoneKind] = useState<ZoneKind>('residential')
+  const [density, setDensity] = useState<Density>('auto')
+  const [zoneMode, setZoneMode] = useState<ZoneMode>('rectangle')
+  const [brush, setBrush] = useState(1)
+  const [roadKind, selectRoadKind] = useState<RoadKind>('street')
+  const [roadMode, setRoadMode] = useState<RoadMode>('build')
+  const [roadSpeed, setRoadSpeed] = useState(ROADS.street.speed)
+  const [direction, setDirection] = useState<Direction>('both')
+  const [signal, setSignal] = useState<Signal>('auto')
+  const [facility, setFacility] = useState<FacilityKind>('park')
+  const [waterFacility, setWaterFacility] = useState<FacilityKind>('water')
+  const [roadOrigin, setRoadOrigin] = useState<Point | null>(null)
+  const [estimate, setEstimate] = useState<{ cost?: number; valid: boolean } | null>(null)
+  const [message, setMessage] = useState<Message | null>(null)
+  const [zoom, setZoom] = useState(100)
+  const [grabbing, setGrabbing] = useState(false)
+  const [isExample, setIsExample] = useState(false)
+  const [savedWithResidents, setSavedWithResidents] = useState(false)
+
+  const gesture = useRef<Gesture | null>(null)
+  const roadAnchor = useRef<Point | null>(null)
+  const preview = useRef<RenderPreview | undefined>(undefined)
+  const effects = useRef<Demolition[]>([])
+  const keys = useRef(new Set<string>())
+  const view = useRef({ speed, tool, selected, overlay, side })
+  view.current = { speed, tool, selected, overlay, side }
+
+  const setRoadKind = (kind: RoadKind) => {
+    selectRoadKind(kind)
+    setRoadSpeed(ROADS[kind].speed)
+    clearPreview()
+  }
+  function clearPreview() {
+    preview.current = undefined
+    setEstimate(null)
+  }
+  function clearGesture() {
+    roadAnchor.current = null
+    gesture.current = null
+    setRoadOrigin(null)
+    setGrabbing(false)
+    clearPreview()
+  }
+  function chooseTool(next: Tool) {
+    clearGesture()
+    setTool(next)
+    setSelected(null)
+    if (side === 'inspect') setSide(null)
+  }
+  function toggleSide(next: Side) {
+    setSide(current => current === next ? null : next)
+  }
+  function toast(result: ActionResult) {
+    setMessage({ text: result.message, ok: result.ok, id: performance.now() })
+    if (result.ok) refresh()
+  }
+  function replaceCity(next: GameSystem, savedLocally = false) {
+    model.current = next
+    setSavedWithResidents(savedLocally && next.state.metrics.population > 0)
+    traffic.current?.reset()
+    renderer.current?.resetCamera(next.state)
+    setZoom(renderer.current?.zoomPercent ?? 100)
+    setSelected(null)
+    setSide(null)
+    setSpeed(1)
+    setTool('select')
+    setOverlay('none')
+    effects.current = []
+    clearGesture()
+    refresh()
+  }
+  function openExample() {
+    if (exampleReturn.current) return
+    exampleReturn.current = {
+      city: model.current!, speed, saved: savedWithResidents, camera: renderer.current?.getCamera(),
+    }
+    replaceCity(createExampleCity())
+    setIsExample(true)
+  }
+  function leaveExample() {
+    const previous = exampleReturn.current
+    if (!previous) return
+    exampleReturn.current = null
+    replaceCity(previous.city, previous.saved)
+    if (previous.camera) renderer.current?.setCamera(previous.camera, previous.camera.zoom)
+    setSpeed(previous.speed)
+    setIsExample(false)
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('view') === 'example' && url.protocol.startsWith('http')) {
+      url.searchParams.delete('view')
+      window.history.replaceState(null, '', url)
+    }
+  }
+  const save = () => {
+    if (exampleReturn.current) return toast({ ok: false, message: '保存するには元の街に戻ってください。' })
+    const state = model.current!.state
+    const result = saveGame(state)
+    if (result.ok) tutorialSaves.current.set(model.current!, (tutorialSaves.current.get(model.current!) ?? 0) + 1)
+    if (result.ok && state.metrics.population > 0) setSavedWithResidents(true)
+    toast(result)
+  }
+  const load = () => {
+    const state = loadGame()
+    if (!state) return toast({ ok: false, message: '保存データを読み込めませんでした。' })
+    const next = new GameSystem(state.seed)
+    next.replaceState(state)
+    replaceCity(next, true)
+    toast({ ok: true, message: `${state.name}を読み込みました。` })
+  }
+  const exportSave = () => {
+    const data = new Blob([serializeGame(model.current!.state)], { type: 'application/json' })
+    const url = URL.createObjectURL(data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${model.current!.state.name}-${model.current!.state.day}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const importSave = async (file: File) => {
+    try {
+      if (file.size > 5_000_000) throw new Error('size')
+      const state = deserializeGame(await file.text())
+      if (!state) throw new Error('data')
+      const next = new GameSystem(state.seed)
+      next.replaceState(state)
+      replaceCity(next)
+      toast({ ok: true, message: `${state.name}を読み込みました。` })
+    } catch {
+      toast({ ok: false, message: '有効なセーブデータを選択してください。' })
+    }
+  }
+  const newCity = (seed: number) => replaceCity(new GameSystem(seed))
+  const cameraCenter = (point: Point) => renderer.current?.setCamera(point)
+  const zoomBy = (factor: number, x?: number, y?: number) => {
+    renderer.current?.zoomBy(factor, x, y)
+    setZoom(renderer.current?.zoomPercent ?? 100)
+  }
+  const resetCamera = () => {
+    renderer.current?.resetCamera(model.current!.state)
+    setZoom(renderer.current?.zoomPercent ?? 100)
+  }
+
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(null), 3000)
+    return () => clearTimeout(timer)
+  }, [message])
+
+  useEffect(() => {
+    if (!canvas.current) return
+    const surface = canvas.current
+    const render = new RenderSystem(surface)
+    renderer.current = render
+    render.resetCamera(model.current!.state)
+    let frame = 0
+    let last = performance.now()
+    let elapsed = 0
+    let daySince = 0
+    let shownZoom = render.zoomPercent
+    setZoom(shownZoom)
+    const draw = (time: number) => {
+      const seconds = Math.min(.075, Math.max(0, (time - last) / 1000))
+      last = time
+      const state = view.current
+      const city = model.current!
+      const flow = traffic.current!
+      const panX = Number(keys.current.has('a') || keys.current.has('ArrowLeft')) -
+        Number(keys.current.has('d') || keys.current.has('ArrowRight'))
+      const panY = Number(keys.current.has('w') || keys.current.has('ArrowUp')) -
+        Number(keys.current.has('s') || keys.current.has('ArrowDown'))
+      if (panX || panY) render.pan(panX * seconds * 460, panY * seconds * 460)
+      flow.advance(city.state, seconds, state.speed)
+      if (state.speed) {
+        elapsed += seconds * 1000 * state.speed
+        const days = Math.floor(elapsed / GAME_CONFIG.millisecondsPerDay)
+        if (days) {
+          elapsed -= days * GAME_CONFIG.millisecondsPerDay
+          city.advance(days, flow.averageCongestion)
+          daySince += days
+          if (daySince >= (state.speed === 4 ? 2 : 1)) {
+            daySince = 0
+            refresh()
+          }
+        }
+      }
+      if (effects.current.length) effects.current = effects.current.filter(effect => time - effect.time < 850)
+      render.draw(city.state, {
+        overlay: state.overlay, tool: state.tool, preview: preview.current, selected: state.selected ?? undefined,
+        tutorialHint: tutorialHint.current,
+        vehicles: flow.cars, congestion: flow.congestion, demolitions: effects.current, now: time,
+      })
+      if (shownZoom !== render.zoomPercent) {
+        shownZoom = render.zoomPercent
+        setZoom(shownZoom)
+      }
+      frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      render.zoomBy(Math.exp(-Math.max(-250, Math.min(250, event.deltaY)) * .0016), event.clientX, event.clientY)
+    }
+    surface.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      cancelAnimationFrame(frame)
+      surface.removeEventListener('wheel', wheel)
+      renderer.current = null
+    }
+  }, [])
+
+  const keyboard = useRef({ save, chooseTool, clearGesture, zoomBy, resetCamera })
+  keyboard.current = { save, chooseTool, clearGesture, zoomBy, resetCamera }
+  useEffect(() => {
+    const pressed = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return
+      if (event.target instanceof HTMLButtonElement && (event.key === ' ' || event.key === 'Enter')) return
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
+      if ((event.metaKey || event.ctrlKey) && key === 's') {
+        event.preventDefault()
+        keyboard.current.save()
+        return
+      }
+      if (event.metaKey || event.altKey || event.ctrlKey) return
+      if (['w', 'a', 's', 'd', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(key)) {
+        event.preventDefault()
+        keys.current.add(key)
+        return
+      }
+      if (event.repeat) return
+      if (key === ' ') {
+        event.preventDefault()
+        setSpeed(previous => previous ? 0 : 1)
+      }
+      if (key === 'Escape') {
+        keyboard.current.clearGesture()
+        setSide(null)
+      }
+      if (key === '+' || key === '=') keyboard.current.zoomBy(1.2)
+      if (key === '-') keyboard.current.zoomBy(1 / 1.2)
+      if (key === '0') keyboard.current.resetCamera()
+      const matched = toolList.find(item => item.key.toLowerCase() === key)
+      if (matched) keyboard.current.chooseTool(matched.id)
+    }
+    const released = (event: KeyboardEvent) => keys.current.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key)
+    const blur = () => keys.current.clear()
+    window.addEventListener('keydown', pressed)
+    window.addEventListener('keyup', released)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', pressed)
+      window.removeEventListener('keyup', released)
+      window.removeEventListener('blur', blur)
+    }
+  }, [])
+
+  const tileAt = (x: number, y: number) => renderer.current?.screenToTile(x, y)
+  const options = { kind: roadKind, speed: roadSpeed, direction, signal }
+  const selectedFacility: FacilityKind = tool === 'power' ? 'power' : tool === 'water' ? waterFacility : facility
+  const current = model.current
+  const plotPoints = (point: Point, drag: Gesture | null) => {
+    if (tool === 'zone' && zoneMode === 'brush') {
+      if (drag) return Array.from(drag.points.values())
+      const points = new Map<string, Point>()
+      brushTo(points, point, point, brush)
+      return Array.from(points.values())
+    }
+    return rectangle(drag?.start ?? point, point)
+  }
+
+  function updatePreview(point: Point, drag: Gesture | null = gesture.current) {
+    if (tool === 'road') {
+      const origin = roadAnchor.current ?? drag?.start ?? point
+      const plan = current.roadLine(origin, point, options, false)
+      const tile = current.state.map.tiles[point.y * current.state.map.width + point.x]
+      const upgrade = roadMode === 'upgrade'
+      const valid = upgrade ? Boolean(tile?.road) : plan.ok
+      preview.current = { points: upgrade ? [point] : plan.points, valid, tool, origin }
+      const road = tile?.road
+      const cost = upgrade && road ? Math.max(0, ROADS[options.kind].cost - ROADS[road.kind].cost) : plan.cost
+      setEstimate({ cost, valid })
+    } else if (tool === 'zone' && zoneMode !== 'building') {
+      const points = plotPoints(point, drag)
+      const plan = current.zone(points, zoneKind, density, false)
+      preview.current = { points, valid: plan.ok, tool, zone: zoneKind }
+      setEstimate({ cost: plan.cost, valid: plan.ok })
+    } else if (tool === 'zone' || tool === 'power' || tool === 'water' || tool === 'facility') {
+      const kind = tool === 'zone' ? zoneKind : selectedFacility
+      const plan = current.place(point, kind, density, false)
+      preview.current = {
+        points: plan.points ?? [point], valid: plan.ok, tool,
+        zone: tool === 'zone' ? zoneKind : undefined,
+        facility: tool === 'zone' ? undefined : selectedFacility,
+      }
+      setEstimate({ cost: plan.cost, valid: plan.ok })
+    } else if (tool === 'bulldoze') {
+      const points = plotPoints(point, drag)
+      const plan = current.demolish(points, false)
+      preview.current = { points, valid: plan.ok, tool }
+      setEstimate({ cost: plan.cost, valid: plan.ok })
+    } else {
+      clearPreview()
+    }
+  }
+
+  function pointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (event.button > 2) return
+    event.currentTarget.focus({ preventScroll: true })
+    const point = tileAt(event.clientX, event.clientY) ?? (tool === 'select' && event.button === 0
+      ? renderer.current?.screenToBuilding(event.clientX, event.clientY) : undefined)
+    if (!point) return
+    const client = { x: event.clientX, y: event.clientY }
+    const panning = event.button !== 0 || event.altKey || tool === 'select' || tool === 'transit' || tool === 'terrain'
+    gesture.current = { id: event.pointerId, start: point, last: point, client, startClient: client, panning, moved: false, points: new Map() }
+    if (tool === 'zone' && zoneMode === 'brush') brushTo(gesture.current.points, point, point, brush)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    if (panning && event.button !== 0) setGrabbing(true)
+    if (!panning) updatePreview(point)
+  }
+
+  function pointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const point = tileAt(event.clientX, event.clientY)
+    const drag = gesture.current
+    if (drag) {
+      const dx = event.clientX - drag.client.x
+      const dy = event.clientY - drag.client.y
+      if (Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) > 3) drag.moved = true
+      if (drag.panning && drag.moved) {
+        renderer.current?.pan(dx, dy)
+        setGrabbing(true)
+      } else if (!drag.panning && point && !same(drag.last, point)) {
+        if (tool === 'zone' && zoneMode === 'brush') brushTo(drag.points, drag.last, point, brush)
+        drag.last = point
+        updatePreview(point, drag)
+      }
+      drag.client = { x: event.clientX, y: event.clientY }
+    } else if (point) {
+      if (preview.current?.points.length === 1 && same(preview.current.points[0], point)) return
+      updatePreview(point, null)
+    }
+  }
+
+  function pointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const drag = gesture.current
+    if (!drag || drag.id !== event.pointerId) return
+    const point = tileAt(event.clientX, event.clientY) ?? drag.last
+    gesture.current = null
+    setGrabbing(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    if (drag.panning) {
+      if (!drag.moved && event.button === 0 && tool === 'select') {
+        setSelected(renderer.current?.screenToBuilding(event.clientX, event.clientY) ?? point)
+        setSide('inspect')
+      }
+      return
+    }
+    if (tool === 'road') {
+      if (roadMode === 'upgrade') {
+        toast(current.editRoad(point, options))
+      } else if (roadAnchor.current || (drag.moved && !same(drag.start, point))) {
+        const result = current.roadLine(roadAnchor.current ?? drag.start, point, options)
+        if (result.ok) {
+          roadAnchor.current = null
+          setRoadOrigin(null)
+        }
+        toast(result)
+      } else {
+        roadAnchor.current = point
+        setRoadOrigin(point)
+      }
+    } else if (tool === 'zone') {
+      if (zoneMode === 'brush') brushTo(drag.points, drag.last, point, brush)
+      if (zoneMode === 'building') {
+        toast(current.place(point, zoneKind, density))
+      } else {
+        const result = current.zone(plotPoints(point, drag), zoneKind, density)
+        if (result.removed?.length) {
+          const time = performance.now()
+          const removed = result.removed.slice(0, 80).map(({ x, y, width, height }) => ({ x, y, width, height, time }))
+          effects.current.push(...removed)
+        }
+        toast(result)
+      }
+    } else if (tool === 'power' || tool === 'water' || tool === 'facility') {
+      toast(current.place(point, selectedFacility, density))
+    } else if (tool === 'bulldoze') {
+      const points = plotPoints(point, drag)
+      const map = current.state.map
+      const removed = new Map<number, Demolition>()
+      const time = performance.now()
+      points.forEach(({ x, y }) => {
+        if (x < 0 || y < 0 || x >= map.width || y >= map.height) return
+        const tile = map.tiles[y * map.width + x]
+        if (tile.building != null) {
+          const building = current.state.buildings.find(item => item.id === tile.building)
+          if (building) removed.set(building.id, { x: building.x, y: building.y, width: building.width, height: building.height, time })
+        } else if (tile.road) {
+          removed.set(-1 - y * map.width - x, { x, y, width: 1, height: 1, time })
+        }
+      })
+      const result = current.demolish(points)
+      if (result.ok) effects.current.push(...Array.from(removed.values()).slice(0, 80))
+      toast(result)
+    }
+    updatePreview(point, null)
+  }
+
+  return {
+    canvas, renderer, current, flow: traffic.current, state: current.state, speed, setSpeed, tool, chooseTool, side, setSide, toggleSide,
+    tutorialHint, savedWithResidents, tutorialSaveCount: tutorialSaves.current.get(current) ?? 0,
+    isExample, openExample, leaveExample,
+    selected, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
+    roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
+    facility, setFacility, waterFacility, setWaterFacility, roadOrigin, estimate, message, zoom, grabbing,
+    toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, clearGesture,
+    pointerDown, pointerMove, pointerUp, pointerExit: () => { if (!gesture.current) clearPreview() },
+  }
+}
+
+export type CityController = ReturnType<typeof useCity>

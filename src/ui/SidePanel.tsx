@@ -1,0 +1,224 @@
+import { useRef, useState } from 'react'
+import { Activity, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, HeartPulse, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
+import { buildingLabel, DENSITIES, FACILITIES, GAME_CONFIG, isFacilityKind, isZoneKind, ROADS, ZONES } from '../sim/config'
+import { hasSave } from '../sim/SaveSystem'
+import { calendarDate } from '../sim/TimeSystem'
+import { currency, number, signedCurrency, zoneKinds } from './catalog'
+import { FacilityBadge } from './FacilityBadge'
+import { CivicPanel, civicBuildingFacts, openCivicPanel } from './CivicPanel'
+import type { CityController } from './useCity'
+
+function Facts({ facts }: { facts: [string, string | number][] }) {
+  return <dl className="facts">{facts.map(([name, value]) => (
+    <div key={name}><dt>{name}</dt><dd>{value}</dd></div>
+  ))}</dl>
+}
+
+function Inspect({ city }: { city: CityController }) {
+  const point = city.selected
+  const { map, buildings, day } = city.state
+  if (!point) return <p className="panel-copy">地図上の道路や建物をクリックしてください。</p>
+  const tile = map.tiles[point.y * map.width + point.x]
+  if (!tile) return null
+  const building = buildings.find(item => item.id === tile.building)
+  if (building) {
+    const publicFacility = isFacilityKind(building.kind) ? FACILITIES[building.kind] : undefined
+    const privateBuilding = isZoneKind(building.kind)
+    const status = day < building.readyAt ? `建設中 · 残り ${building.readyAt - day} 日` : '完成'
+    return <>
+      <p className="detail-type">{isFacilityKind(building.kind) && <FacilityBadge kind={building.kind} />}{buildingLabel(building)}</p>
+      <form className="inline-form" key={building.id} onSubmit={event => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        city.toast(city.current.renameBuilding(building.id, String(form.get('name'))))
+      }}>
+        <input name="name" aria-label="建物名" maxLength={24} defaultValue={building.name ?? buildingLabel(building)} required />
+        <button type="submit">変更</button>
+      </form>
+      <Facts facts={[
+        ['状態', status], ['敷地', `${building.width} × ${building.height} マス`],
+        ...(privateBuilding ? [
+          ['密度', DENSITIES[building.density]], ['発展レベル', building.level],
+          [building.kind === 'residential' ? '居住人数' : '就業人数', `${building.occupants} / ${building.capacity} 人`],
+          ['建物の状態', `${number(building.condition * 100)}%`],
+        ] as [string, string | number][] : []),
+        ...(publicFacility ? [
+          ...(building.kind === 'hospital' || building.kind === 'police' ? [] : [
+            ['供給能力', publicFacility.capacity], ['サービス範囲', `${publicFacility.range} マス`],
+          ]),
+          ['月間維持費', currency(publicFacility.upkeep)],
+        ] as [string, string | number][] : []),
+        ...civicBuildingFacts(city, building),
+      ]} />
+    </>
+  }
+  if (tile.road) {
+    const road = tile.road
+    return <>
+      <p className="detail-type">{ROADS[road.kind].label}</p>
+      <Facts facts={[
+        ['制限速度', `${road.speed} km/h`], ['方向', road.direction === 'both' ? '双方向' : '一方通行'],
+        ['容量', ROADS[road.kind].capacity], ['維持費', `${currency(ROADS[road.kind].upkeep)}／月`],
+        ['信号', road.signal === 'auto' ? '自動' : road.signal === 'on' ? '点灯' : 'なし'],
+        ['混雑', `${Math.round((city.flow.congestion.get(point.y * map.width + point.x) ?? 0) * 100)}%`],
+      ]} />
+      <button className="solid wide" onClick={() => { city.chooseTool('road'); city.setRoadMode('upgrade'); city.setRoadKind(road.kind); city.setRoadSpeed(road.speed); city.setDirection(road.direction); city.setSignal(road.signal) }}>道路を更新</button>
+    </>
+  }
+  const terrain = { water: '水域', sand: '砂地', grass: '草原', forest: '森林' }[tile.terrain]
+  return <Facts facts={[
+    ['地形', terrain], ['座標', `${point.x}, ${point.y}`], ['区域', tile.zone ? ZONES[tile.zone].label : '未指定'],
+    ...(tile.zone ? [['指定密度', DENSITIES[tile.density ?? 'auto']] as [string, string]] : []),
+  ]} />
+}
+
+function CityOverview({ city }: { city: CityController }) {
+  const { metrics, map, buildings, seed } = city.state
+  const privateLots = buildings.filter(building => isZoneKind(building.kind))
+  const indicators = [
+    { overlay: 'traffic', label: '平均混雑', value: city.flow.averageCongestion, icon: CarFront },
+    { overlay: 'power', label: '電力充足', value: metrics.power, icon: Zap },
+    { overlay: 'water', label: '水道充足', value: metrics.water, icon: Droplet },
+  ] as const
+  return <>
+    <div className="dashboard-indicators" aria-label="都市インフラの状態">
+      {indicators.map(({ overlay, label, value, icon: Icon }) => {
+        const percent = Math.round(value * 100)
+        return <button key={overlay} data-indicator={overlay} aria-label={`${label} ${percent}% の地図を表示`}
+          onClick={() => { city.setOverlay(overlay); city.setSide(null) }}>
+          <Icon size={17} /><span>{label}</span><strong>{percent}<small>%</small></strong>
+          <i aria-hidden="true"><i style={{ width: `${percent}%` }} /></i>
+        </button>
+      })}
+    </div>
+    <Facts facts={[
+      ['建物', `${number(privateLots.length)} 棟`],
+      ['建設中', `${number(privateLots.filter(building => building.readyAt > city.state.day).length)} 棟`],
+      ['道路', `${number(map.tiles.filter(tile => tile.road).length)} マス`],
+      ['求人枠', `${number(metrics.jobs)} 人`], ['シード', seed],
+    ]} />
+    <button className="solid wide" onClick={() => city.setSide('finances')}><Wallet size={15} />財政を開く</button>
+  </>
+}
+
+function Population({ city }: { city: CityController }) {
+  const { metrics } = city.state
+  const jobSeekers = metrics.employed + metrics.unemployed
+  return <Facts facts={[
+    ['人口', `${number(metrics.population)} 人`], ['住宅収容数', `${number(metrics.housing)} 人`],
+    ['世帯', `${number(metrics.households)} 世帯`], ['求人枠', `${number(metrics.jobs)} 人`],
+    ['就業者', `${number(metrics.employed)} 人`], ['失業者', `${number(metrics.unemployed)} 人`],
+    ['失業率', `${jobSeekers ? number(metrics.unemployed / jobSeekers * 100) : 0}%`],
+    ['所得の目安', currency(metrics.income)], ['幸福度', `${number(metrics.happiness)}%`],
+    ['健康', `${number(metrics.health)}%`], ['教育', `${number(metrics.education)}%`],
+  ]} />
+}
+
+function Finances({ city }: { city: CityController }) {
+  const { metrics, funds, taxes, history } = city.state
+  const recent = history.slice(-12)
+  const peak = Math.max(1, ...recent.map(month => Math.abs(month.balance)))
+  return <>
+    <div className="cash-total"><span>保有資金</span><strong>{currency(funds)}</strong></div>
+    <Facts facts={[
+      ['月次の税収見込', currency(metrics.taxIncome)], ['月次の維持費見込', currency(metrics.maintenance)],
+      ['月次の収支見込', signedCurrency(metrics.monthBalance)],
+    ]} />
+    <h3>税率</h3>
+    <div className="taxes">{zoneKinds.map(kind => <label key={kind}><span>{ZONES[kind].label}</span>
+      <input type="range" aria-label={`${ZONES[kind].label}税率`} min={0} max={30} value={taxes[kind]} onChange={event => city.toast(city.current.setTaxes(kind, Number(event.target.value)))} />
+      <output>{taxes[kind]}%</output>
+    </label>)}</div>
+    <h3>財政履歴</h3>
+    {recent.length ? <div className="finance-history">{recent.map(month => {
+      const previous = calendarDate(month.day - 1, GAME_CONFIG.firstYear)
+      return <div key={month.day} title={`税収 ${currency(month.income)} / 維持費 ${currency(month.expenses)}`}>
+        <span>{previous.year}/{previous.month}</span><i className={month.balance < 0 ? 'negative' : ''} style={{ width: `${Math.max(3, Math.abs(month.balance) / peak * 100)}%` }} /><b>{signedCurrency(month.balance)}</b>
+      </div>
+    })}</div> : <p className="panel-copy">最初の決算は翌月の1日です。</p>}
+  </>
+}
+
+function SettingsPanel({ city }: { city: CityController }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [seed, setSeed] = useState(String(city.state.seed))
+  const [confirm, setConfirm] = useState<'new' | 'load' | 'import' | null>(null)
+  if (city.isExample) return <>
+    <p className="panel-copy">見本の街で建設や情報表示を試せます。進行を保存するには元の街に戻ってください。</p>
+    <button className="solid wide" onClick={city.leaveExample}><RotateCcw size={16} />元の街に戻る</button>
+  </>
+  return <>
+    <h3>都市名</h3>
+    <form className="inline-form" onSubmit={event => {
+      event.preventDefault()
+      city.toast(city.current.renameCity(String(new FormData(event.currentTarget).get('cityName'))))
+    }}>
+      <input name="cityName" aria-label="都市名" defaultValue={city.state.name} maxLength={24} required />
+      <button type="submit">変更</button>
+    </form>
+    <h3>保存データ</h3>
+    <div className="settings-actions">
+      <button className="solid" onClick={city.save}><Save size={16} />セーブ</button>
+      <button onClick={() => setConfirm('load')} disabled={!hasSave()}><FolderOpen size={16} />ロード</button>
+      <button onClick={city.exportSave}><Download size={16} />書き出す</button>
+      <button onClick={() => setConfirm('import')}><Upload size={16} />読み込む</button>
+      <input ref={file} type="file" accept=".json,application/json" hidden onChange={event => {
+        const picked = event.target.files?.[0]
+        if (picked) void city.importSave(picked)
+        event.target.value = ''
+      }} />
+    </div>
+    <h3>新しい街</h3>
+    <form className="inline-form" onSubmit={event => { event.preventDefault(); setConfirm('new') }}>
+      <input aria-label="マップシード" type="number" min={0} max={2147483647} step={1} value={seed} onChange={event => setSeed(event.target.value)} required />
+      <button type="submit"><RotateCcw size={15} />新規作成</button>
+    </form>
+    <button className="side-footer example-open" onClick={city.openExample}><Landmark size={16} />発展した街の見本を見る</button>
+    {confirm && <div className="settings-confirm" role="alert">
+      <p>現在の進行状況を置き換えます。</p>
+      <button onClick={() => setConfirm(null)}>キャンセル</button>
+      <button className="solid" onClick={() => {
+        setConfirm(null)
+        if (confirm === 'new') city.newCity(Number(seed))
+        if (confirm === 'load') city.load()
+        if (confirm === 'import') file.current?.click()
+      }}>続ける</button>
+    </div>}
+  </>
+}
+
+function Help() {
+  return <>
+    <p className="panel-copy">道路を伸ばし、沿道に住宅・商業・工業を指定すると、需要に応じて建物が建ち始めます。民間建物の建設には通常2か月かかります。</p>
+    <Facts facts={[
+      ['カメラ移動', 'ドラッグ・矢印キー・WASD'], ['施工中に移動', '右ドラッグ'],
+      ['拡大・縮小', 'スクロール・＋／−'], ['初期位置に戻る', '0'],
+      ['一時停止／再開', 'Space'], ['選択・建設ツール', 'Q・1〜8'], ['操作を取り消す', 'Esc'],
+      ['セーブ', '⌘／Ctrl ＋ S'],
+    ]} />
+  </>
+}
+
+const headings = {
+  inspect: { label: '地点の詳細', icon: MapPin, body: Inspect },
+  city: { label: '都市ダッシュボード', icon: Activity, body: CityOverview },
+  finances: { label: '財政', icon: Wallet, body: Finances },
+  population: { label: '人口と暮らし', icon: Users, body: Population },
+  civic: { label: '医療と治安', icon: HeartPulse, body: CivicPanel },
+  settings: { label: '設定・セーブ', icon: Settings, body: SettingsPanel },
+  help: { label: '操作ガイド', icon: CircleHelp, body: Help },
+}
+
+export function SidePanel({ city, onTutorial }: { city: CityController; onTutorial: () => void }) {
+  if (!city.side) return null
+  const { label, icon: Icon, body: Body } = headings[city.side]
+  return <aside className="window side-panel" aria-label={label}>
+    <header className="panel-header"><span className="heading-icon"><Icon size={18} /></span><h2>{label}</h2>
+      <button className="close-small" aria-label="パネルを閉じる" onClick={() => city.setSide(null)}><X size={19} /></button>
+    </header>
+    <div className="side-content"><Body city={city} /></div>
+    {city.side === 'city' && <button className="side-footer" onClick={() => openCivicPanel(city, 'medical')}><HeartPulse size={15} />医療と治安</button>}
+    {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('population')}><ChartNoAxesColumnIncreasing size={15} />人口と暮らし</button>}
+    {city.side === 'help' && !city.isExample && <button className="side-footer" onClick={onTutorial}><CircleHelp size={15} />チュートリアルを表示</button>}
+  </aside>
+}

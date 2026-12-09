@@ -1,0 +1,16 @@
+export const TRAFFIC_CONFIG = {
+  maxVehicles: 105,
+  starterVehicles: 20,
+  spawnInterval: 0.24,
+  congestionInterval: 0.3,
+  signalSeconds: 4.4,
+  signalStop: 0.74,
+  carSpacing: 0.43,
+  minimumCarSpacing: 0.33,
+  cellsPerSecondPerKph: 0.038,
+  laneOffset: 0.10,
+  travelScale: { 0: 0, 1: 1, 2: 1.35, 4: 1.85 },
+  capacityScale: 0.10,
+  colors: ['#f8dd98', '#faf6e0', '#df8976', '#688a9d', '#a9c5c5', '#f0b88b', '#f4f0d8'],
+  truckColors: ['#ded8bf', '#b99573', '#99a9a5'],
+} as const
