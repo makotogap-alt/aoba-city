@@ -146,6 +146,6 @@ export function MapCompass() {
   return <div className="compass-mark" aria-hidden="true"><span>N</span><Compass size={21} strokeWidth={1.5} /></div>
 }
 
-export function HintBar() {
-  return <div className="interaction-hints" aria-label="地図の基本操作"><Feather size={14} /><span>ドラッグで移動</span><i /><span>スクロールで拡大・縮小</span></div>
+export function HintBar({ building }: { building: boolean }) {
+  return <div className="interaction-hints" aria-label="地図の基本操作"><Feather size={14} /><span>{building ? 'Shift＋ドラッグで移動' : 'ドラッグで移動'}</span><i /><span>スクロールで拡大・縮小</span></div>
 }

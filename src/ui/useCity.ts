@@ -16,10 +16,12 @@ export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 's
 type ZoneMode = 'rectangle' | 'brush' | 'building'
 type RoadMode = 'build' | 'upgrade'
 type Message = { text: string; ok: boolean; id: number }
-type Gesture = {
-  id: number; start: Point; last: Point; startClient: Point; client: Point;
-  panning: boolean; moved: boolean; points: Map<string, Point>;
+type PointerDrag = { id: number; startClient: Point; moved: boolean }
+type BuildDrag = PointerDrag & {
+  kind: 'build'; start: Point; last: Point; points: Map<string, Point>;
 }
+type PanDrag = PointerDrag & { kind: 'pan'; client: Point; inspectOnClick: boolean }
+type Gesture = BuildDrag | PanDrag
 
 const pointKey = ({ x, y }: Point) => `${x}:${y}`
 const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
@@ -78,8 +80,10 @@ export function useCity() {
   const [message, setMessage] = useState<Message | null>(null)
   const [zoom, setZoom] = useState(100)
   const [grabbing, setGrabbing] = useState(false)
+  const [moveMode, setMoveMode] = useState(false)
   const [isExample, setIsExample] = useState(false)
   const [savedWithResidents, setSavedWithResidents] = useState(false)
+  const canBuild = tool !== 'select' && tool !== 'terrain' && tool !== 'transit'
 
   const gesture = useRef<Gesture | null>(null)
   const roadAnchor = useRef<Point | null>(null)
@@ -98,15 +102,26 @@ export function useCity() {
     preview.current = undefined
     setEstimate(null)
   }
-  function clearGesture() {
-    roadAnchor.current = null
+  function endDrag() {
+    const id = gesture.current?.id
     gesture.current = null
-    setRoadOrigin(null)
     setGrabbing(false)
+    if (id !== undefined && canvas.current?.hasPointerCapture(id)) canvas.current.releasePointerCapture(id)
+  }
+  function clearGesture() {
+    endDrag()
+    roadAnchor.current = null
+    setRoadOrigin(null)
     clearPreview()
+  }
+  function toggleMoveMode() {
+    endDrag()
+    clearPreview()
+    setMoveMode(previous => !previous)
   }
   function chooseTool(next: Tool) {
     clearGesture()
+    setMoveMode(false)
     setTool(next)
     setSelected(null)
     if (side === 'inspect') setSide(null)
@@ -128,6 +143,7 @@ export function useCity() {
     setSide(null)
     setSpeed(1)
     setTool('select')
+    setMoveMode(false)
     setOverlay('none')
     effects.current = []
     clearGesture()
@@ -254,7 +270,7 @@ export function useCity() {
       if (effects.current.length) effects.current = effects.current.filter(effect => time - effect.time < 850)
       render.draw(city.state, {
         overlay: state.overlay, tool: state.tool, preview: preview.current, selected: state.selected ?? undefined,
-        tutorialHint: tutorialHint.current,
+        tutorialHint: tutorialHint.current, roadOrigin: roadAnchor.current ?? undefined,
         vehicles: flow.cars, congestion: flow.congestion, demolitions: effects.current, now: time,
       })
       if (shownZoom !== render.zoomPercent) {
@@ -325,7 +341,7 @@ export function useCity() {
   const options = { kind: roadKind, speed: roadSpeed, direction, signal }
   const selectedFacility: FacilityKind = tool === 'power' ? 'power' : tool === 'water' ? waterFacility : facility
   const current = model.current
-  const plotPoints = (point: Point, drag: Gesture | null) => {
+  const plotPoints = (point: Point, drag: BuildDrag | null) => {
     if (tool === 'zone' && zoneMode === 'brush') {
       if (drag) return Array.from(drag.points.values())
       const points = new Map<string, Point>()
@@ -335,7 +351,7 @@ export function useCity() {
     return rectangle(drag?.start ?? point, point)
   }
 
-  function updatePreview(point: Point, drag: Gesture | null = gesture.current) {
+  function updatePreview(point: Point, drag: BuildDrag | null) {
     if (tool === 'road') {
       const origin = roadAnchor.current ?? drag?.start ?? point
       const plan = current.roadLine(origin, point, options, false)
@@ -371,56 +387,76 @@ export function useCity() {
   }
 
   function pointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (event.button > 2) return
+    if (event.button < 0 || event.button > 2 || gesture.current) return
     event.currentTarget.focus({ preventScroll: true })
-    const point = tileAt(event.clientX, event.clientY) ?? (tool === 'select' && event.button === 0
-      ? renderer.current?.screenToBuilding(event.clientX, event.clientY) : undefined)
-    if (!point) return
     const client = { x: event.clientX, y: event.clientY }
-    const panning = event.button !== 0 || event.altKey || tool === 'select' || tool === 'transit' || tool === 'terrain'
-    gesture.current = { id: event.pointerId, start: point, last: point, client, startClient: client, panning, moved: false, points: new Map() }
-    if (tool === 'zone' && zoneMode === 'brush') brushTo(gesture.current.points, point, point, brush)
+    const drag = { id: event.pointerId, startClient: client, moved: false }
+    const forcePan = event.button !== 0 || event.altKey || event.shiftKey || moveMode
+    if (forcePan || !canBuild) {
+      // Browsing also starts on the table around the map. Only a regular click inspects a tile.
+      gesture.current = { ...drag, kind: 'pan', client, inspectOnClick: !forcePan && tool === 'select' }
+      clearPreview()
+      if (forcePan) setGrabbing(true)
+    } else {
+      const point = tileAt(event.clientX, event.clientY)
+      if (!point) return
+      const build: BuildDrag = { ...drag, kind: 'build', start: point, last: point, points: new Map() }
+      if (tool === 'zone' && zoneMode === 'brush') brushTo(build.points, point, point, brush)
+      gesture.current = build
+      updatePreview(point, build)
+    }
     event.currentTarget.setPointerCapture(event.pointerId)
-    if (panning && event.button !== 0) setGrabbing(true)
-    if (!panning) updatePreview(point)
   }
 
   function pointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
-    const point = tileAt(event.clientX, event.clientY)
     const drag = gesture.current
     if (drag) {
-      const dx = event.clientX - drag.client.x
-      const dy = event.clientY - drag.client.y
+      if (drag.id !== event.pointerId) return
       if (Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) > 3) drag.moved = true
-      if (drag.panning && drag.moved) {
-        renderer.current?.pan(dx, dy)
-        setGrabbing(true)
-      } else if (!drag.panning && point && !same(drag.last, point)) {
+      if (drag.kind === 'pan') {
+        if (drag.moved) {
+          renderer.current?.pan(event.clientX - drag.client.x, event.clientY - drag.client.y)
+          drag.client = { x: event.clientX, y: event.clientY }
+          setGrabbing(true)
+        }
+        return
+      }
+      const point = tileAt(event.clientX, event.clientY)
+      if (point && !same(drag.last, point)) {
         if (tool === 'zone' && zoneMode === 'brush') brushTo(drag.points, drag.last, point, brush)
         drag.last = point
         updatePreview(point, drag)
       }
-      drag.client = { x: event.clientX, y: event.clientY }
-    } else if (point) {
-      if (preview.current?.points.length === 1 && same(preview.current.points[0], point)) return
-      updatePreview(point, null)
+      return
     }
+    if (!canBuild || moveMode || event.altKey || event.shiftKey) {
+      if (preview.current) clearPreview()
+      return
+    }
+    const point = tileAt(event.clientX, event.clientY)
+    if (!point) {
+      if (preview.current) clearPreview()
+      return
+    }
+    if (preview.current?.points.length === 1 && same(preview.current.points[0], point)) return
+    updatePreview(point, null)
   }
 
   function pointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
     const drag = gesture.current
     if (!drag || drag.id !== event.pointerId) return
-    const point = tileAt(event.clientX, event.clientY) ?? drag.last
-    gesture.current = null
-    setGrabbing(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-    if (drag.panning) {
-      if (!drag.moved && event.button === 0 && tool === 'select') {
-        setSelected(renderer.current?.screenToBuilding(event.clientX, event.clientY) ?? point)
-        setSide('inspect')
+    endDrag()
+    if (drag.kind === 'pan') {
+      if (drag.inspectOnClick && !drag.moved) {
+        const point = renderer.current?.screenToBuilding(event.clientX, event.clientY) ?? tileAt(event.clientX, event.clientY)
+        if (point) {
+          setSelected(point)
+          setSide('inspect')
+        }
       }
       return
     }
+    const point = tileAt(event.clientX, event.clientY) ?? drag.last
     if (tool === 'road') {
       if (roadMode === 'upgrade') {
         toast(current.editRoad(point, options))
@@ -472,15 +508,22 @@ export function useCity() {
     updatePreview(point, null)
   }
 
+  function pointerCancel(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (gesture.current?.id !== event.pointerId) return
+    endDrag()
+    clearPreview()
+  }
+
   return {
     canvas, renderer, current, flow: traffic.current, state: current.state, speed, setSpeed, tool, chooseTool, side, setSide, toggleSide,
     tutorialHint, savedWithResidents, tutorialSaveCount: tutorialSaves.current.get(current) ?? 0,
     isExample, openExample, leaveExample,
     selected, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
-    facility, setFacility, waterFacility, setWaterFacility, roadOrigin, estimate, message, zoom, grabbing,
+    facility, setFacility, waterFacility, setWaterFacility, selectedFacility, roadOrigin, estimate, message, zoom, grabbing,
+    canBuild, moveMode, toggleMoveMode,
     toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, showMapOverview, clearGesture,
-    pointerDown, pointerMove, pointerUp, pointerExit: () => { if (!gesture.current) clearPreview() },
+    pointerDown, pointerMove, pointerUp, pointerCancel, pointerExit: () => { if (!gesture.current) clearPreview() },
   }
 }
 

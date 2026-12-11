@@ -218,11 +218,8 @@
   .build-toolbar .tool-glyph { width: 26px; height: 24px; border-radius: 8px; }
   .build-toolbar .tool-glyph svg { width: 16px; height: 16px; }
   .build-panel {
-    top: 50%;
-    bottom: auto;
+    bottom: var(--bottom);
     left: calc(var(--left) + 75px);
-    transform: translateY(-50%);
-    width: min(395px, calc(100% - 115px));
   }
   .side-panel { left: calc(var(--left) + 75px); }
 }

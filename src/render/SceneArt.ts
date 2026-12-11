@@ -191,15 +191,19 @@ function drawRoadPreview(ctx: CanvasRenderingContext2D, preview: RenderPreview, 
   ctx.stroke(path)
   ctx.setLineDash([])
 
-  if (preview.origin) {
-    ctx.strokeStyle = CITY_PALETTE.paper
-    ctx.fillStyle = color
-    ctx.lineWidth = 0.043
-    ctx.beginPath()
-    ctx.arc(preview.origin.x + 0.5, preview.origin.y + 0.5, 0.135, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.stroke()
-  }
+  if (preview.origin) drawRoadOrigin(ctx, preview.origin, color)
+}
+
+export function drawRoadOrigin(ctx: CanvasRenderingContext2D, point: Point, color: string = ZONE_PALETTE.residential.ink) {
+  ctx.save()
+  ctx.strokeStyle = CITY_PALETTE.paper
+  ctx.fillStyle = color
+  ctx.lineWidth = 0.06
+  ctx.beginPath()
+  ctx.arc(point.x + 0.5, point.y + 0.5, 0.16, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
 }
 
 export function drawPreview(ctx: CanvasRenderingContext2D, preview: RenderPreview) {

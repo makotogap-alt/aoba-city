@@ -5,7 +5,7 @@ import { fitScale, footprintDepth, groundProjection, hitsRaisedFootprint, projec
 import { drawIncidentMarkers, drawIncidentReach, paintIncidentReach, previewServiceSite, type ServiceSite } from './IncidentArt'
 import { drawRoads, drawTrafficFlow, drawTunnels, drawVehicle, trafficFlowPaths } from './RoadArt'
 import {
-  drawDemolition, drawLandmarkLabels, drawPlayableBounds, drawPreview, drawSelection, drawZones, paintCoverageOverlay,
+  drawDemolition, drawLandmarkLabels, drawPlayableBounds, drawPreview, drawRoadOrigin, drawSelection, drawZones, paintCoverageOverlay,
 } from './SceneArt'
 import { drawFlora, drawMapTray, drawTerrain, SEA_COLOR, TABLE_COLOR } from './TerrainArt'
 import { drawTutorialHint } from './TutorialArt'
@@ -16,6 +16,7 @@ interface DrawOptions {
   overlay?: Overlay
   tool?: Tool
   preview?: RenderPreview
+  roadOrigin?: Point
   tutorialHint?: TutorialHint
   selected?: Point
   vehicles?: readonly Vehicle[]
@@ -131,6 +132,7 @@ export class RenderSystem {
   private lastTime = 0
   private lastTool?: Tool
   private lastPreview?: RenderPreview
+  private lastRoadOrigin?: Point
   private lastTutorialHint?: TutorialHint
   private lastSelected?: Point
   private lastOverlay?: Overlay
@@ -433,10 +435,11 @@ export class RenderSystem {
     this.pulses = this.pulses.filter(pulse => now - pulse.time < 820)
     const hasEffects = !!(this.pulses.length || options.demolitions?.length || options.vehicles?.length || overlay === 'traffic')
     const changed = this.lastTool !== tool || this.lastPreview !== options.preview || this.lastSelected !== options.selected ||
-      this.lastOverlay !== overlay || this.lastTutorialHint !== options.tutorialHint
+      this.lastOverlay !== overlay || this.lastTutorialHint !== options.tutorialHint || this.lastRoadOrigin !== options.roadOrigin
     if (!resized && !moved && !texturesUpdated && !heatUpdated && !reachUpdated && !changed && !hasEffects && !this.drewEffects) return
     this.lastTool = tool
     this.lastPreview = options.preview
+    this.lastRoadOrigin = options.roadOrigin
     this.lastTutorialHint = options.tutorialHint
     this.lastSelected = options.selected
     this.lastOverlay = overlay
@@ -501,5 +504,6 @@ export class RenderSystem {
     if (options.selected) drawSelection(ctx, state, options.selected)
     if (options.tutorialHint) drawTutorialHint(ctx, options.tutorialHint)
     if (options.preview) drawPreview(ctx, options.preview)
+    else if (options.roadOrigin) drawRoadOrigin(ctx, options.roadOrigin)
   }
 }

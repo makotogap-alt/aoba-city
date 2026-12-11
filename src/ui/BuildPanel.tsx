@@ -1,27 +1,23 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { availableParcels, ownedParcels, parcelCount } from '../sim/MapSystem'
-import { Brush, Building2, ChevronRight, Construction, Layers3, MapPinned, MousePointer2, Route, SquareDashed, Workflow, X } from 'lucide-react'
+import { Brush, Building2, ChevronRight, Hand, MapPinned, Route, SlidersHorizontal, SquareDashed, Workflow, X } from 'lucide-react'
 import { DENSITIES, FACILITIES, INCIDENT_CONFIG, ROADS, ZONES } from '../sim/config'
-import type { Density, FacilityKind, RoadKind } from '../sim/types'
+import type { Density, FacilityKind, RoadKind, ZoneKind } from '../sim/types'
 import { ZONE_PALETTE } from '../visual/CityPalette'
-import { currency, toolList, zoneIcons, zoneKinds } from './catalog'
-import { FacilityBadge } from './FacilityBadge'
+import { currency, toolList, zoneKinds } from './catalog'
 import type { CityController } from './useCity'
 
 const roadKinds: RoadKind[] = ['street', 'avenue', 'bridge', 'elevated', 'tunnel']
 const densityKeys = Object.keys(DENSITIES) as Density[]
 const civicFacilities: FacilityKind[] = ['park', 'school', 'hospital', 'police', 'fire', 'waste']
 
-function RoadPanel({ city }: { city: CityController }) {
+function RoadSettings({ city }: { city: CityController }) {
   return <>
     <div className="segmented">
       <button aria-pressed={city.roadMode === 'build'} onClick={() => { city.clearGesture(); city.setRoadMode('build') }}><Route size={15} />建設</button>
       <button aria-pressed={city.roadMode === 'upgrade'} onClick={() => { city.clearGesture(); city.setRoadMode('upgrade') }}><Workflow size={15} />既存道路を更新</button>
     </div>
-    <div className="road-types">{roadKinds.map(kind => <button aria-pressed={city.roadKind === kind} key={kind} onClick={() => city.setRoadKind(kind)}>
-      <span className={`road-swatch ${kind}`} /><strong>{ROADS[kind].label}</strong><small>{currency(ROADS[kind].cost)}／マス</small>
-    </button>)}</div>
-    <div className="form-row road-options">
+    <div className="form-row">
       <label>進行方向<select value={city.direction} onChange={event => city.setDirection(event.target.value as typeof city.direction)}>
         <option value="both">双方向</option><option value="forward">一方通行（順方向）</option><option value="reverse">一方通行（逆方向）</option>
       </select></label>
@@ -32,19 +28,12 @@ function RoadPanel({ city }: { city: CityController }) {
         <option value="auto">自動</option><option value="on">点灯</option><option value="off">なし</option>
       </select></label>
     </div>
-    <p className="panel-instruction"><MousePointer2 size={14} />{city.roadMode === 'upgrade' ? '更新する道路をクリック' : city.roadOrigin ? '終点をクリック　Escで取り消し' : 'ドラッグ、または始点と終点を順にクリック'}</p>
   </>
 }
 
-function ZonePanel({ city }: { city: CityController }) {
+function ZoneSettings({ city }: { city: CityController }) {
   return <>
-    <div className="zone-types">{zoneKinds.map(kind => {
-      const Icon = zoneIcons[kind]
-      return <button key={kind} aria-pressed={city.zoneKind === kind} onClick={() => city.setZoneKind(kind)}>
-        <span style={{ background: ZONE_PALETTE[kind].pale, color: ZONE_PALETTE[kind].ink }}><Icon size={17} /></span>{ZONES[kind].label}
-      </button>
-    })}</div>
-    <div className="segmented zone-mode">
+    <div className="segmented">
       <button aria-pressed={city.zoneMode === 'rectangle'} onClick={() => { city.clearGesture(); city.setZoneMode('rectangle') }}><SquareDashed size={16} />長方形</button>
       <button aria-pressed={city.zoneMode === 'brush'} onClick={() => { city.clearGesture(); city.setZoneMode('brush') }}><Brush size={16} />ブラシ</button>
       <button aria-pressed={city.zoneMode === 'building'} onClick={() => { city.clearGesture(); city.setZoneMode('building') }}><Building2 size={16} />直接配置</button>
@@ -57,21 +46,15 @@ function ZonePanel({ city }: { city: CityController }) {
         {[1, 2, 3].map(value => <option key={value} value={value}>{value * 2 - 1} マス</option>)}
       </select></label>}
     </div>
-    <p className="panel-instruction"><Layers3 size={14} />{city.zoneMode === 'building' ? '道路沿いをクリックして建物を配置' : '道路沿いをドラッグして指定。異なる用途に変更すると建物を撤去します。'}</p>
+    <p className="panel-copy">建物がある土地の用途を変えると、その建物を撤去します。</p>
   </>
 }
 
-function FacilityPanel({ city }: { city: CityController }) {
-  const choices = city.tool === 'power' ? ['power' as const] : city.tool === 'water' ? ['water', 'sewage'] as const : civicFacilities
-  const active = city.tool === 'power' ? 'power' : city.tool === 'water' ? city.waterFacility : city.facility
+function FacilitySettings({ city }: { city: CityController }) {
+  const active = city.selectedFacility
   const spec = FACILITIES[active]
   const incidentService = active === 'hospital' || active === 'police' ? INCIDENT_CONFIG.local[active] : undefined
   return <>
-    <div className="facility-types">{choices.map(kind => (
-      <button aria-pressed={active === kind} key={kind} onClick={() => city.tool === 'water' ? city.setWaterFacility(kind) : city.setFacility(kind)}>
-        <FacilityBadge kind={kind} /><span>{FACILITIES[kind].label}</span>
-      </button>
-    ))}</div>
     <dl className="facility-details">
       <div><dt>建設費</dt><dd>{currency(spec.cost)}</dd></div>
       <div><dt>月間維持費</dt><dd>{currency(spec.upkeep)}</dd></div>
@@ -79,7 +62,6 @@ function FacilityPanel({ city }: { city: CityController }) {
       <div><dt>{incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>
     </dl>
     {incidentService && <p className="panel-copy">空き地にカーソルを合わせると、道路を通って対応できる範囲を確認できます。</p>}
-    <p className="panel-instruction"><MousePointer2 size={14} />道路沿いをクリックして配置（{spec.width} × {spec.height} マス）</p>
   </>
 }
 
@@ -116,23 +98,94 @@ function LandPanel({ city }: { city: CityController }) {
   </>
 }
 
+function BuildChoice({ city }: { city: CityController }) {
+  switch (city.tool) {
+    case 'road':
+      return <select className="build-choice" aria-label="道路の種類" value={city.roadKind} onChange={event => city.setRoadKind(event.target.value as RoadKind)}>
+        {roadKinds.map(kind => <option value={kind} key={kind}>{ROADS[kind].label}</option>)}
+      </select>
+    case 'zone':
+      return <select className="build-choice" aria-label="区域の種類" value={city.zoneKind}
+        style={{ backgroundColor: ZONE_PALETTE[city.zoneKind].pale }}
+        onChange={event => city.setZoneKind(event.target.value as ZoneKind)}>
+        {zoneKinds.map(kind => <option value={kind} key={kind}>{ZONES[kind].label}</option>)}
+      </select>
+    case 'water':
+      return <select className="build-choice" aria-label="水道施設の種類" value={city.waterFacility} onChange={event => city.setWaterFacility(event.target.value as FacilityKind)}>
+        {(['water', 'sewage'] as const).map(kind => <option value={kind} key={kind}>{FACILITIES[kind].label}</option>)}
+      </select>
+    case 'facility':
+      return <select className="build-choice" aria-label="公共施設の種類" value={city.facility} onChange={event => city.setFacility(event.target.value as FacilityKind)}>
+        {civicFacilities.map(kind => <option value={kind} key={kind}>{FACILITIES[kind].label}</option>)}
+      </select>
+  }
+  return null
+}
+
+function buildInstruction(city: CityController) {
+  if (city.moveMode) return 'ドラッグで地図を移動'
+  switch (city.tool) {
+    case 'road':
+      if (city.roadMode === 'upgrade') return '更新する道路をクリック'
+      return city.roadOrigin ? '終点をクリック · Escで取り消し' : 'ドラッグ、または始点と終点をクリック'
+    case 'zone':
+      return city.zoneMode === 'building' ? '道路沿いをクリックして配置' : '道路沿いをドラッグして指定'
+    case 'bulldoze':
+      return 'クリック、またはドラッグで撤去'
+    case 'power':
+    case 'water':
+    case 'facility': {
+      const { width, height } = FACILITIES[city.selectedFacility]
+      return `道路沿いに配置（${width} × ${height} マス）`
+    }
+    default:
+      return ''
+  }
+}
+
+function ToolDock({ city, title }: { city: CityController; title: string }) {
+  const [expanded, setExpanded] = useState(city.tool === 'terrain')
+  const detailsId = useId()
+  const instruction = buildInstruction(city)
+  const facilityTool = city.tool === 'power' || city.tool === 'water' || city.tool === 'facility'
+  const estimate = city.estimate?.valid ? city.estimate.cost : undefined
+  let cost = ''
+  if (!city.moveMode) {
+    if (estimate !== undefined) cost = estimate ? currency(estimate) : '無料'
+    else if (city.tool === 'road' && city.roadMode === 'build') cost = `${currency(ROADS[city.roadKind].cost)}／マス`
+    else if (facilityTool) cost = currency(FACILITIES[city.selectedFacility].cost)
+  }
+
+  return <section className="window build-panel" aria-label={`${title}の設定`}>
+    <header className="build-strip">
+      <h2>{title}</h2>
+      <div className="build-choice-slot"><BuildChoice city={city} /></div>
+      {city.canBuild && <button className="build-pill" type="button" aria-label="地図移動" aria-pressed={city.moveMode}
+        title={city.moveMode ? '地図移動を終える' : '地図移動（Shift＋ドラッグでも移動）'} onClick={city.toggleMoveMode}>
+        <Hand size={16} aria-hidden="true" />移動
+      </button>}
+      {city.tool !== 'bulldoze' && <button className="build-pill build-settings-toggle" type="button" aria-label={`${title}の詳細設定`}
+        title={expanded ? '設定をたたむ' : '設定を開く'} aria-expanded={expanded} aria-controls={detailsId}
+        onClick={() => setExpanded(previous => !previous)}><SlidersHorizontal size={15} aria-hidden="true" />設定</button>}
+      <button className="close-small" type="button" title="建設ツールを終了" aria-label="建設ツールを終了" onClick={() => city.chooseTool('select')}><X size={17} /></button>
+    </header>
+    {(instruction || cost) && <div className="build-status">
+      <span>{instruction}</span>{cost && <output className="cost-chip" aria-label="建設費" aria-live="off">{cost}</output>}
+    </div>}
+    {city.tool !== 'bulldoze' && <div className="build-details" id={detailsId} hidden={!expanded}>
+      {city.tool === 'road' && <RoadSettings city={city} />}
+      {city.tool === 'zone' && <ZoneSettings city={city} />}
+      {facilityTool && <FacilitySettings city={city} />}
+      {city.tool === 'terrain' && <LandPanel city={city} />}
+      {city.tool === 'transit' && <div className="transit-rows">
+        {['バス', '鉄道', '地下鉄'].map(label => <div key={label}><ChevronRight size={14} />{label}<span>未実装</span></div>)}
+      </div>}
+    </div>}
+  </section>
+}
+
 export function BuildPanel({ city }: { city: CityController }) {
   if (city.tool === 'select') return null
   const item = toolList.find(tool => tool.id === city.tool)!
-  const Icon = item.icon
-  return <section className="window build-panel" aria-label={`${item.title}の設定`}>
-    <header className="panel-header">
-      <span className="heading-icon"><Icon size={17} /></span><h2>{item.title}</h2>
-      {city.estimate?.valid && city.estimate.cost !== undefined && <span className="cost-chip">{city.estimate.cost ? currency(city.estimate.cost) : '無料'}</span>}
-      <button className="close-small" aria-label="建設パネルを閉じる" onClick={() => city.chooseTool('select')}><X size={18} /></button>
-    </header>
-    {city.tool === 'road' && <RoadPanel city={city} />}
-    {city.tool === 'zone' && <ZonePanel city={city} />}
-    {(city.tool === 'power' || city.tool === 'water' || city.tool === 'facility') && <FacilityPanel city={city} />}
-    {city.tool === 'terrain' && <LandPanel city={city} />}
-    {city.tool === 'transit' && <div className="transit-rows">
-      {['バス', '鉄道', '地下鉄'].map(label => <div key={label}><ChevronRight size={14} />{label}<span>未実装</span></div>)}
-    </div>}
-    {city.tool === 'bulldoze' && <p className="panel-instruction"><Construction size={16} />クリックまたは範囲をドラッグして撤去。</p>}
-  </section>
+  return <ToolDock key={item.id} city={city} title={item.title} />
 }

@@ -29,13 +29,13 @@ function Game() {
     city.renderer.current?.setViewMode(next)
     setViewMode(next)
   }
-  const cursor = city.grabbing ? 'grabbing' : ['select', 'terrain', 'transit'].includes(city.tool) ? 'browse' : 'build'
+  const cursor = city.grabbing ? 'grabbing' : city.moveMode || !city.canBuild ? 'browse' : 'build'
   return (
     <main className={`game tool-${city.tool}${city.isExample ? ' example-city' : ''}`} aria-label="青羽市 街づくりシミュレーション">
       <canvas ref={city.canvas} className={`game-canvas ${cursor}`} tabIndex={0} aria-label="街の地図"
         onContextMenu={event => event.preventDefault()}
         onPointerDown={city.pointerDown} onPointerMove={city.pointerMove} onPointerUp={city.pointerUp}
-        onPointerCancel={city.clearGesture} onPointerLeave={city.pointerExit} />
+        onPointerCancel={city.pointerCancel} onLostPointerCapture={city.pointerCancel} onPointerLeave={city.pointerExit} />
       <TopBar city={city} />
       <DemandCard city={city} />
       <SidePanel city={city} onTutorial={() => toggleTutorial(true)} />
@@ -47,7 +47,7 @@ function Game() {
       <BuildPanel city={city} />
       <BuildToolbar city={city} />
       <MiniMap city={city} viewMode={viewMode} onViewMode={chooseView} />
-      <HintBar />
+      <HintBar building={city.canBuild && !city.moveMode} />
       {city.message && <div className={`window toast ${city.message.ok ? 'success' : 'error'}`} key={city.message.id} role="status">
         {city.message.ok ? <Check size={16} /> : <CircleAlert size={16} />}{city.message.text}
       </div>}

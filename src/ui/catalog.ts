@@ -1,10 +1,10 @@
 import {
   Activity, Binoculars, Building2, BusFront, CarFront, ChartNoAxesColumnIncreasing, CircleHelp,
-  Construction, Droplets, Factory, Footprints, House, Layers3, Map as MapIcon,
-  HeartPulse, MapPin, Mountain, MousePointer2, Route, Shield, Smile, Store, Wind, Zap,
+  Construction, Droplets, Footprints, Layers3, Map as MapIcon,
+  HeartPulse, MapPin, Mountain, MousePointer2, Route, Shield, Smile, Wind, Zap,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { Overlay, Tool, ZoneKind } from '../sim/types'
+import type { Overlay, Tool } from '../sim/types'
 
 export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string }[] = [
   { id: 'select', title: '選択', icon: MousePointer2, key: 'Q' },
@@ -19,7 +19,6 @@ export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string 
 ]
 
 export const zoneKinds = ['residential', 'commercial', 'industrial'] as const
-export const zoneIcons: Record<ZoneKind, LucideIcon> = { residential: House, commercial: Store, industrial: Factory }
 export const overlays: { id: Overlay; title: string; icon: LucideIcon; caption?: string }[] = [
   { id: 'none', title: '標準', icon: MapIcon },
   { id: 'traffic', title: '交通量', icon: CarFront, caption: '交通量　少 → 多' },
