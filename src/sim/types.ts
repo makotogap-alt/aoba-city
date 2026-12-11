@@ -149,8 +149,8 @@ export interface RenderPreview {
   points: Point[]; valid: boolean; tool: Tool; zone?: ZoneKind; facility?: FacilityKind; utility?: UtilityKind; origin?: Point
 }
 export type TutorialHint =
-  | { kind: 'road'; points: Point[] }
-  | { kind: 'zone'; point: Point; zone: ZoneKind }
+  | { kind: 'line'; tool: 'road' | UtilityKind; points: Point[] }
+  | { kind: 'zone'; point: Point; width: number; height: number; zone: ZoneKind }
   | { kind: 'plot'; point: Point; width: number; height: number; tone: FacilityKind | 'inspect' }
 export interface Vehicle { x: number; y: number; angle: number; color: string; kind?: 'car' | 'truck' }
 export interface Demolition { x: number; y: number; width: number; height: number; time: number }

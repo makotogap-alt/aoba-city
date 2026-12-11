@@ -1,4 +1,4 @@
-import type { CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
+import type { Bounds, CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
 import { CITY_PALETTE } from '../visual/CityPalette'
 import { buildingHitBounds, drawBuilding } from './BuildingArt'
 import { fitScale, footprintDepth, groundProjection, hitsRaisedFootprint, projectPoint, unprojectPoint, viewCorners, type ViewMode } from './CameraProjection'
@@ -202,6 +202,18 @@ export class RenderSystem {
 
   focus(point: Point) {
     this.setCamera(point, this.overview ? this.startingZoom() : this.target.zoom)
+  }
+
+  focusGuide({ x, y, width, height }: Bounds, panelBottom: number) {
+    const compact = this.cssWidth <= 680
+    const bottom = compact ? this.cssHeight - 138 : this.cssHeight * .77
+    const top = compact ? Math.min(panelBottom + 12, bottom - 48) : this.cssHeight * .23
+    const projection = groundProjection(this.mode)
+    const scaleLimit = fitScale(projection, width + 1, height + 1, this.cssWidth * (compact ? .88 : .52), bottom - top)
+    const zoom = clamp(Math.min(Math.max(this.startingZoom(), 1), scaleLimit / this.baseScale),
+      Math.min(MIN_ZOOM, this.overviewZoom()), MAX_ZOOM)
+    const offset = unprojectPoint(projection, { x: 0, y: ((top + bottom - this.cssHeight) / 2) / (this.baseScale * zoom) })
+    this.setCamera({ x: x + width / 2 - offset.x, y: y + height / 2 - offset.y }, zoom)
   }
 
   setCamera(point: Point, zoom = this.target.zoom) {

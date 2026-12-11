@@ -3,7 +3,7 @@
   z-index: 4;
   top: calc(var(--top) + 83px);
   left: var(--left);
-  width: 296px;
+  width: 306px;
   max-width: calc(100% - var(--left) - var(--right));
   padding: 13px;
 }
@@ -39,13 +39,15 @@
 .tutorial-progress progress::-webkit-progress-bar { background: #e9e4d1; }
 .tutorial-progress progress::-webkit-progress-value { background: var(--jade); }
 .tutorial-progress progress::-moz-progress-bar { background: var(--jade); }
+.tutorial-step { animation: tutorial-arrive .23s ease-out both; }
 .tutorial h3 {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 1rem;
   font-weight: 760;
 }
+.tutorial h3 svg { flex: 0 0 19px; color: var(--jade); }
 .tutorial p {
   color: var(--subtle);
   margin: 5px 0 12px;
@@ -65,6 +67,13 @@
   text-underline-offset: 3px;
 }
 .tutorial-skip:hover { color: var(--ink); }
+@keyframes tutorial-arrive {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-step { animation: none; }
+}
 .game:has(.side-panel) .tutorial {
   left: auto;
   right: var(--right);
@@ -76,7 +85,7 @@
 }
 @media (max-width: 680px) {
   .tutorial { top: calc(var(--top) + 115px); }
-  .game:has(.side-panel) .tutorial { top: calc(var(--top) + 115px); }
+  .game:has(.side-panel) .tutorial { visibility: hidden; }
   .game:has(.tutorial) .demand { display: none; }
 }
 @media (max-height: 630px) and (min-width: 681px) {
