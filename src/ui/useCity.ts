@@ -171,6 +171,7 @@ export function useCity() {
       city: model.current!, speed, saved: savedWithResidents, camera: renderer.current?.getCamera(),
     }
     replaceCity(createExampleCity())
+    showMapOverview()
     setIsExample(true)
   }
   function leaveExample() {
@@ -226,7 +227,7 @@ export function useCity() {
     }
   }
   const newCity = (seed: number) => replaceCity(new GameSystem(seed))
-  const cameraCenter = (point: Point) => renderer.current?.focus(point)
+  const cameraCenter = (point: Point, resetZoom = false) => renderer.current?.focus(point, resetZoom)
   const zoomBy = (factor: number, x?: number, y?: number) => {
     renderer.current?.zoomBy(factor, x, y)
     setZoom(renderer.current?.zoomPercent ?? 100)

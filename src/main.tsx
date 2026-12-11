@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Check, CircleAlert, Landmark, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, MapPin, RotateCcw } from 'lucide-react'
+import { exampleDistricts } from './sim/ExampleCityPlan'
 import { BuildPanel } from './ui/BuildPanel'
 import { BuildToolbar, DemandCard, HintBar, TopBar } from './ui/Hud'
 import { MiniMap } from './ui/MiniMap'
@@ -40,10 +41,25 @@ function Game() {
       <DemandCard city={city} />
       <SidePanel city={city} onTutorial={() => toggleTutorial(true)} />
       {tutorialOpen && !city.isExample && <Tutorial city={city} onClose={() => toggleTutorial(false)} />}
-      {city.isExample && <div className="window example-status">
-        <Landmark size={18} aria-hidden="true" /><strong>湾岸市街地の見本</strong>
+      {city.isExample && <section className="window example-status" aria-label="見本の街を見学">
+        <label className="example-district">
+          <MapPin size={15} aria-hidden="true" />
+          <select aria-label="見本の地区へ移動" value="" onChange={event => {
+            const destination = event.currentTarget.value
+            if (destination === 'overview') city.showMapOverview()
+            else {
+              const district = exampleDistricts.find(place => place.name === destination)
+              if (district) city.cameraCenter(district.center, true)
+            }
+          }}>
+            <option value="" disabled>地区へ移動</option>
+            <option value="overview">全体図</option>
+            {exampleDistricts.map(place => <option key={place.name} value={place.name}>{place.name}</option>)}
+          </select>
+          <ChevronDown size={15} aria-hidden="true" />
+        </label>
         <button className="example-return" onClick={city.leaveExample}><RotateCcw size={16} />元の街に戻る</button>
-      </div>}
+      </section>}
       <BuildPanel city={city} />
       <BuildToolbar city={city} />
       <MiniMap city={city} viewMode={viewMode} onViewMode={chooseView} />

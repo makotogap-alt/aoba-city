@@ -200,8 +200,8 @@ export class RenderSystem {
     this.target = { x: this.map.width / 2, y: this.map.height / 2, zoom: this.overviewZoom() }
   }
 
-  focus(point: Point) {
-    this.setCamera(point, this.overview ? this.startingZoom() : this.target.zoom)
+  focus(point: Point, resetZoom = false) {
+    this.setCamera(point, this.overview || resetZoom ? this.startingZoom() : this.target.zoom)
   }
 
   focusGuide({ x, y, width, height }: Bounds, panelBottom: number) {

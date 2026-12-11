@@ -1,88 +1,122 @@
-import { commitBuilding, findEntrance, occupiedPoints } from './BuildingSystem'
+import { commitBuilding, findEntrance, occupiedPoints, planBuilding } from './BuildingSystem'
+import { GAME_CONFIG } from './config'
+import { civicSites, connectingRoads, exampleDistricts, landmarks, streetfronts, streetGrids } from './ExampleCityPlan'
 import { GameSystem } from './GameSystem'
 import { tileAt } from './MapSystem'
-import type { Bounds, Building, FacilityKind, RoadKind, ZoneKind } from './types'
+import { buildRoad, roadNeighbors } from './RoadSystem'
+import { editUtilityLine } from './UtilityLineSystem'
+import type { Bounds, Density, GameState, Point, RoadKind, ZoneKind } from './types'
 
-const districts: { blocks: Bounds; kind: ZoneKind; density: 'low' | 'medium' | 'high' }[] = [
-  { blocks: { x: 23, y: 15, width: 3, height: 4 }, kind: 'residential', density: 'low' },
-  { blocks: { x: 27, y: 15, width: 5, height: 4 }, kind: 'residential', density: 'medium' },
-  { blocks: { x: 33, y: 15, width: 5, height: 4 }, kind: 'residential', density: 'low' },
-  { blocks: { x: 39, y: 15, width: 3, height: 4 }, kind: 'commercial', density: 'low' },
-  { blocks: { x: 23, y: 20, width: 3, height: 5 }, kind: 'residential', density: 'low' },
-  { blocks: { x: 27, y: 20, width: 5, height: 5 }, kind: 'commercial', density: 'medium' },
-  { blocks: { x: 33, y: 20, width: 5, height: 5 }, kind: 'commercial', density: 'high' },
-  { blocks: { x: 39, y: 20, width: 3, height: 5 }, kind: 'commercial', density: 'medium' },
-  { blocks: { x: 23, y: 26, width: 3, height: 5 }, kind: 'residential', density: 'medium' },
-  { blocks: { x: 27, y: 26, width: 5, height: 5 }, kind: 'residential', density: 'high' },
-  { blocks: { x: 33, y: 26, width: 5, height: 5 }, kind: 'commercial', density: 'medium' },
-  { blocks: { x: 39, y: 26, width: 3, height: 5 }, kind: 'commercial', density: 'low' },
-  { blocks: { x: 23, y: 32, width: 3, height: 3 }, kind: 'industrial', density: 'medium' },
-  { blocks: { x: 27, y: 32, width: 5, height: 3 }, kind: 'residential', density: 'low' },
-  { blocks: { x: 33, y: 32, width: 5, height: 3 }, kind: 'industrial', density: 'medium' },
-]
+const EXAMPLE_SEED = 7284
+const pointAt = ([x, y]: readonly [number, number]): Point => ({ x, y })
 
-const civicSites: { kind: FacilityKind; x: number; y: number }[] = [
-  { kind: 'power', x: 17, y: 24 }, { kind: 'water', x: 39, y: 15 },
-  { kind: 'hospital', x: 33, y: 26 }, { kind: 'school', x: 28, y: 32 },
-  { kind: 'park', x: 27, y: 22 }, { kind: 'park', x: 39, y: 32 },
-  { kind: 'fire', x: 34, y: 24 }, { kind: 'police', x: 36, y: 26 },
-  { kind: 'sewage', x: 39, y: 34 }, { kind: 'waste', x: 23, y: 32 },
-]
-
-function addHarbor(city: GameSystem) {
-  const plot = { x: 39, y: 28, width: 4, height: 3 }
-  const map = city.state.map
-  const points = occupiedPoints(plot)
-  if (points.some(point => {
-    const tile = tileAt(map, point)
-    return !tile || tile.terrain === 'water' || tile.road || tile.building !== undefined
-  })) return
-  const building: Omit<Building, 'id'> = {
-    ...plot, kind: 'harbor', name: '青羽港', scenic: true,
-    density: 'low', level: 1, variant: 0, condition: 1,
-    builtAt: -999, readyAt: -999, occupants: 0, capacity: 0,
-    entrance: findEntrance(map, plot),
+function layRoads(state: GameState) {
+  const lay = (kind: RoadKind, start: Point, end: Point) => {
+    const result = buildRoad(state, start, end, { kind })
+    if (!result.ok) throw new Error(`見本道路 (${start.x}, ${start.y})–(${end.x}, ${end.y}) ${result.message}`)
   }
-  commitBuilding(city.state, { ok: true, message: '青羽港', building, points })
+  for (const { columns, rows } of streetGrids) {
+    for (const x of columns) lay('street', { x, y: rows[0] }, { x, y: rows[rows.length - 1] })
+    for (const y of rows) lay('street', { x: columns[0], y }, { x: columns[columns.length - 1], y })
+  }
+  for (const [kind, ...points] of connectingRoads) {
+    for (let i = 1; i < points.length; i++) lay(kind, pointAt(points[i - 1]), pointAt(points[i]))
+  }
+}
+
+function addLandmarks(state: GameState) {
+  const { map } = state
+  for (const [kind, name, position, [width, height]] of landmarks) {
+    const plot = { ...pointAt(position), width, height }
+    const points = occupiedPoints(plot)
+    if (points.some(point => {
+      const tile = tileAt(map, point)
+      return !tile || tile.terrain === 'water' || tile.road || tile.building !== undefined
+    })) throw new Error(`見本の「${name}」に空き地がありません。`)
+    commitBuilding(state, {
+      ok: true, message: name, points,
+      building: {
+        ...plot, kind, name, scenic: true, density: 'low', level: 1, variant: 0, condition: 1,
+        builtAt: -999, readyAt: -999, occupants: 0, capacity: 0, entrance: findEntrance(map, plot),
+      },
+    })
+  }
+  for (const { label } of exampleDistricts) if (label) map.landmarks.push({ ...label, kind: 'land' })
+}
+
+function addCivicSites(state: GameState) {
+  for (const [kind, name, [x, y]] of civicSites) {
+    const radius = kind === 'water' ? 9 : 4
+    const sites = occupiedPoints({ x: x - radius, y: y - radius, width: radius * 2 + 1, height: radius * 2 + 1 })
+    const distance = (point: Point) => Math.abs(point.x - x) + Math.abs(point.y - y)
+    sites.sort((a, b) => distance(a) - distance(b))
+    let placed = false
+    for (const site of sites) {
+      const plan = planBuilding(state, site, kind, 'auto')
+      if (!plan.building) continue
+      plan.building.name = name
+      commitBuilding(state, plan)
+      placed = true
+      break
+    }
+    if (!placed) throw new Error(`見本の「${name}」を配置できません。`)
+  }
+}
+
+function developBlock(state: GameState, area: Bounds, { kind, density }: { kind: ZoneKind; density: Exclude<Density, 'auto'> }) {
+  for (const site of occupiedPoints(area)) {
+    if (density === 'low' && (site.x * 5 + site.y * 3) % 7 < 2) continue
+    const plan = planBuilding(state, site, kind, density)
+    if (!plan.building || plan.building.x + plan.building.width > area.x + area.width ||
+      plan.building.y + plan.building.height > area.y + area.height) continue
+    commitBuilding(state, plan)
+  }
+}
+
+function developDistricts(state: GameState) {
+  for (const { columns, rows, blocks } of streetGrids) {
+    for (const [row, streetBlocks] of blocks.entries()) {
+      for (const [column, block] of streetBlocks.entries()) {
+        if (!block) continue
+        developBlock(state, {
+          x: columns[column] + 1,
+          y: rows[row] + 1,
+          width: columns[column + 1] - columns[column] - 1,
+          height: rows[row + 1] - rows[row] - 1,
+        }, block)
+      }
+    }
+  }
+  for (const { block, ...area } of streetfronts) developBlock(state, area, block)
+}
+
+function connectUtilities(state: GameState) {
+  const { map } = state
+  for (const [index, tile] of map.tiles.entries()) {
+    if (!tile.road) continue
+    const point = { x: index % map.width, y: Math.floor(index / map.width) }
+    for (const next of roadNeighbors(map, point)) {
+      if (next.y * map.width + next.x <= index) continue
+      // The normal utility planner adds an orthogonal corner under diagonal streets.
+      editUtilityLine(state, point, next, 'powerLine', false, true)
+      editUtilityLine(state, point, next, 'waterPipe', false, true)
+    }
+  }
 }
 
 export function createExampleCity(): GameSystem {
-  const city = new GameSystem(undefined, 'coastal')
-  city.state.funds = 120_000
-  city.renameCity('青羽市・湾岸地区')
-  city.state.map.center = { x: 31, y: 24 }
-  city.state.map.playable = { x: 2, y: 2, width: 53, height: 43 }
-  delete city.state.map.purchasedParcels
-  const road = (x: number, y: number, toX: number, toY: number, kind: RoadKind = 'street') =>
-    city.roadLine({ x, y }, { x: toX, y: toY }, { kind })
-
-  road(22, 25, 41, 25, 'avenue')
-  for (const x of [26, 32, 38]) road(x, 14, x, 35)
-  for (const y of [14, 19, 31, 35]) road(23, y, 41, y)
-  road(21, 35, 23, 35)
-  road(41, 25, 41, 19)
-  // A curved connection follows the waterfront between the pier district and the park.
-  road(41, 31, 43, 33)
-  road(43, 33, 41, 35)
-  road(41, 25, 51, 25, 'bridge')
-  road(51, 25, 54, 25)
-
-  for (const { kind, x, y } of civicSites) city.place({ x, y }, kind, 'auto')
-  addHarbor(city)
-  for (const { blocks, kind, density } of districts) {
-    for (let y = blocks.y; y < blocks.y + blocks.height; y++) {
-      for (let x = blocks.x; x < blocks.x + blocks.width; x++) {
-        city.place({ x, y }, kind, density)
-      }
-    }
-    // Fill small leftover streetfront parcels, preserving the larger lots already built.
-    if (density !== 'low') {
-      for (let y = blocks.y; y < blocks.y + blocks.height; y++) {
-        for (let x = blocks.x; x < blocks.x + blocks.width; x++) city.place({ x, y }, kind, 'low')
-      }
-    }
-  }
-  for (const x of [51, 52, 53, 54]) city.place({ x, y: 26 }, 'residential', 'low')
-  city.advance(255)
+  const city = new GameSystem(EXAMPLE_SEED)
+  const { state } = city
+  state.name = '青羽市・広域見本'
+  state.funds = 420_000
+  state.map.center = { x: 49, y: 46 }
+  layRoads(state)
+  addLandmarks(state)
+  addCivicSites(state)
+  developDistricts(state)
+  connectUtilities(state)
+  // Begin with the buildings completed, then let people move in and services run for a month.
+  state.day = GAME_CONFIG.constructionDays
+  city.advance(30)
   return city
 }
