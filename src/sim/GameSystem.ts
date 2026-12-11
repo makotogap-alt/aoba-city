@@ -3,7 +3,7 @@ import { GAME_CONFIG } from './config'
 import { calculateMetrics, settleMonth } from './EconomySystem'
 import { advanceIncidents, reconcileIncidents } from './IncidentSystem'
 import { emptyIncidentState } from './IncidentStatus'
-import { availableParcels, generateMap, inPlayable, tileAt, unlockDiorama } from './MapSystem'
+import { availableParcels, DEFAULT_MAP_SIZE, generateMap, inPlayable, tileAt, unlockDiorama, type MapSize } from './MapSystem'
 import { migrate } from './PopulationSystem'
 import { advancePollution } from './PollutionSystem'
 import { buildRoad, previewRoad, removeRoad, seedRoads } from './RoadSystem'
@@ -19,8 +19,8 @@ const INITIAL_METRICS: Metrics = {
   demand: { residential: 0.78, commercial: 0.48, industrial: 0.56 },
 }
 
-function createState(seed: number, layout: MapLayout): GameState {
-  const map = generateMap(seed, layout)
+function createState(seed: number, layout: MapLayout, size: MapSize): GameState {
+  const map = generateMap(seed, layout, size)
   seedRoads(map)
   const tax = GAME_CONFIG.initialTaxRate
   const state: GameState = {
@@ -44,8 +44,9 @@ export class GameSystem {
   state: GameState
   private congestion = 0
 
-  constructor(seed: number = GAME_CONFIG.initialSeed, layout: MapLayout = 'diorama') {
-    this.state = createState(seed >>> 0, layout)
+  constructor(seedOrSave: number | GameState = GAME_CONFIG.initialSeed, layout: MapLayout = 'diorama', size: MapSize = DEFAULT_MAP_SIZE) {
+    this.state = typeof seedOrSave === 'number' ? createState(seedOrSave >>> 0, layout, size) : seedOrSave
+    if (typeof seedOrSave !== 'number') this.replaceState(seedOrSave)
   }
 
   advance(days = 1, congestion = this.congestion): void {

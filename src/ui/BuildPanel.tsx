@@ -7,7 +7,7 @@ import { ZONE_PALETTE } from '../visual/CityPalette'
 import { currency, toolList, zoneKinds } from './catalog'
 import type { CityController } from './useCity'
 
-const roadKinds: RoadKind[] = ['street', 'avenue', 'bridge', 'elevated', 'tunnel']
+const roadKinds: RoadKind[] = ['street', 'cobble', 'avenue', 'arcane', 'bridge', 'elevated', 'tunnel']
 const densityKeys = Object.keys(DENSITIES) as Density[]
 const civicFacilities: FacilityKind[] = ['park', 'school', 'hospital', 'police', 'fire', 'waste']
 
@@ -63,9 +63,9 @@ function FacilitySettings({ city }: { city: CityController }) {
       <div><dt>{incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>
     </dl>
     {incidentService && <p className="panel-copy">空き地にカーソルを合わせると、道路を通って対応できる範囲を確認できます。</p>}
-    {networked && <p className="panel-copy">{active === 'power' ? '発電所の敷地に電線をつなぎ、建物のそばまで延ばします。' : active === 'water'
-      ? '海・川・湖に面した陸地に建てます。電線で電力を届け、水道管で配水します。'
-      : '電線と水道管をつなぐと、同じ配管の建物から出る下水を処理します。'}</p>}
+    {networked && <p className="panel-copy">{active === 'power' ? '魔導塔の敷地に魔導管をつなぎ、建物のそばまで延ばします。' : active === 'water'
+      ? '海・川・湖に面した陸地に建てます。魔導管で魔力を届け、水道管で配水します。'
+      : '魔導管と水道管をつなぐと、同じ配管の建物から出る下水を処理します。'}</p>}
     {city.modern && active === 'waste' && <p className="panel-copy">ごみを回収します。処理場の周りは汚染が進むため、住宅や取水場所から離して置きます。</p>}
   </>
 }
@@ -77,8 +77,8 @@ function LineSettings({ city }: { city: CityController }) {
       <button aria-pressed={city.removeLine} onClick={() => { city.clearGesture(); city.setRemoveLine(true) }}>撤去</button>
     </div>
     <p className="panel-copy">{city.utility === 'powerLine'
-      ? '発電所から建物のそばまで、途切れずにつなぎます。水面は橋や高架道路に沿って渡れます。'
-      : '取水・浄水場や下水処理場から建物のそばまでつなぎます。道路と重ねたり、水面の下を通したりできます。'}</p>
+      ? '魔導塔から建物のそばまで、途切れずにつなぎます。水面は橋や高架道路に沿って渡れます。'
+      : '取水の塔や浄化庭園から建物のそばまでつなぎます。道路と重ねたり、水面の下を通したりできます。'}</p>
     <button className="solid wide" onClick={() => city.setOverlay(city.utility === 'powerLine' ? 'power' : 'water')}>供給範囲を表示</button>
   </>
 }
@@ -129,7 +129,7 @@ function BuildChoice({ city }: { city: CityController }) {
         {zoneKinds.map(kind => <option value={kind} key={kind}>{ZONES[kind].label}</option>)}
       </select>
     case 'power':
-      return city.modern ? <select className="build-choice" aria-label="電力設備の種類" value={city.powerItem}
+      return city.modern ? <select className="build-choice" aria-label="魔力設備の種類" value={city.powerItem}
         onChange={event => city.choosePowerItem(event.target.value as typeof city.powerItem)}>
         <option value="power">{FACILITIES.power.label}</option>
         <option value="powerLine">{UTILITY_LINES.powerLine.label}</option>
@@ -177,7 +177,8 @@ function buildInstruction(city: CityController) {
 function ToolDock({ city, title }: { city: CityController; title: string }) {
   const [expanded, setExpanded] = useState(city.tool === 'terrain')
   const detailsId = useId()
-  const instruction = buildInstruction(city)
+  const invalid = city.estimate?.valid === false && !city.moveMode
+  const instruction = invalid ? 'この場所には配置できません' : buildInstruction(city)
   const facilityTool = !city.utility && (city.tool === 'power' || city.tool === 'water' || city.tool === 'facility')
   const estimate = city.estimate?.valid ? city.estimate.cost : undefined
   let cost = ''
@@ -201,7 +202,7 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
         onClick={() => setExpanded(previous => !previous)}><SlidersHorizontal size={15} aria-hidden="true" />設定</button>}
       <button className="close-small" type="button" title="建設ツールを終了" aria-label="建設ツールを終了" onClick={() => city.chooseTool('select')}><X size={17} /></button>
     </header>
-    {(instruction || cost) && <div className="build-status">
+    {(instruction || cost) && <div className={`build-status${invalid ? ' invalid' : ''}`}>
       <span>{instruction}</span>{cost && <output className="cost-chip" aria-label="建設費" aria-live="off">{cost}</output>}
     </div>}
     {city.tool !== 'bulldoze' && <div className="build-details" id={detailsId} hidden={!expanded}>

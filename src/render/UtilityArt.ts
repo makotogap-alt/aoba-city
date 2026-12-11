@@ -2,7 +2,7 @@ import { tileAt } from '../sim/MapSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
 import type { GameState, Point, UtilityKind } from '../sim/types'
 
-export const utilityColor: Record<UtilityKind, string> = { powerLine: '#a86511', waterPipe: '#147394' }
+export const utilityColor: Record<UtilityKind, string> = { powerLine: '#9770c9', waterPipe: '#147394' }
 
 type Lines = { live: Path2D; idle: Path2D; nodes: Path2D }
 const geometry = new WeakMap<ReturnType<typeof utilityNetwork>, Partial<Record<UtilityKind, Lines>>>()

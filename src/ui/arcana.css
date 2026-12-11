@@ -1,0 +1,123 @@
+:root {
+  --ink: #3e382b;
+  --subtle: #665d48;
+  --jade: #3c5944;
+  --paper: #f3e6c9;
+  --line: #cfbc90;
+  --chrome: #25382f;
+  --chrome-line: #a48351a6;
+  --chrome-text: #f4e4c5;
+  --chrome-muted: #c9c0a1;
+  --chrome-accent: #dfbd77;
+  --chrome-shadow: 0 6px 22px #14252077;
+  background: #293b37;
+}
+.game-canvas { image-rendering: pixelated; }
+.window {
+  border-color: #c7ac78;
+  border-radius: 9px;
+  box-shadow: 0 2px 0 #332c265e, 0 6px 16px #17252225;
+}
+.top-hud .window {
+  color: #f5e7cb;
+  background: #25382ff5;
+  border-color: var(--chrome-line);
+  box-shadow: var(--chrome-shadow);
+}
+.top-hud .brand-mark { color: #f2d695; background: #483e34; border: 1px solid #c09957; border-radius: 7px; }
+.brand-name { font: 750 clamp(.92rem, 1.45vw, 1.25rem)/1.05 Georgia, "Times New Roman", serif; letter-spacing: .075em; }
+.top-hud .brand-caption, .top-hud .brand-chevron, .top-hud .metric-label, .top-hud .calendar-year,
+.top-hud .clock strong small, .top-hud .city-metric strong small, .top-hud .speed-control button,
+.top-hud .metric-label svg { color: #d3c3a0; }
+.top-hud .positive { color: #c8dca7; }
+.top-hud .negative { color: #ffba9b; }
+.top-hud .city-metric:hover, .top-hud .square-button:hover, .top-hud .speed-control button:hover { background: #3f5141; }
+.top-hud .speed-control button.active { background: #d7b575; color: #322c25; }
+.top-hud .city-metric + .city-metric::before { background: #cbb37a3c; }
+.build-toolbar { background: #27392ff5; border-color: #b59660; }
+.build-toolbar button { color: #eee5cc; }
+.build-toolbar button:hover { background: #4a4d3a; }
+.build-toolbar button.active { color: #fff3d6; background: #685a3d; box-shadow: inset 0 0 0 1px #c4a46a; }
+.build-toolbar .tool-glyph { background: #dfc58e; color: #3e4436; }
+.build-toolbar button[data-tool="select"].active .tool-glyph { background: #dadaac; color: #434b39; }
+.build-toolbar button[data-tool="power"] .tool-glyph { background: #ddc1dd; color: #65486b; }
+.build-toolbar button[data-tool="water"] .tool-glyph { background: #b7d1c6; color: #375b59; }
+.build-toolbar button[data-tool="facility"] .tool-glyph { background: #e6bd9e; color: #795443; }
+.heading-icon { background: #ddcfaa; color: #524832; }
+.close-small, .view-button, .square-button, .map-overview, .example-status { color: #4d5139; }
+.close-small:hover, .view-button:hover, .view-button.on, .overlay-picker > button.selected, .overlay-picker > button:hover {
+  color: #3f5039;
+  background: #e4d5ae;
+}
+.demand-example, .example-open, .example-return, .example-district select {
+  background: #e5d6b3;
+  border-color: #c4af84;
+  color: #4a4836;
+}
+.demand-example:hover, .example-open:hover, .example-return:hover { background: #dac693; }
+.minimap { background: #f0e2be; border-color: #bea576; }
+.minimap-area { background: #718b70; }
+.camera-view { background: #263a30; color: #eee4c9; border-color: #aa8e61; }
+.camera-view button:hover { background: #455342; }
+.camera-view button[aria-pressed="true"] { color: #373527; background: #d9bc7d; }
+.scene-controls {
+  display: flex;
+  gap: 3px;
+  align-items: stretch;
+  padding: 4px;
+  min-height: 38px;
+}
+.scene-controls button {
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 5px;
+  color: #57513a;
+}
+.scene-controls button:hover, .scene-controls button[aria-pressed="true"] { color: #343c2c; background: #e1c990; }
+.light-choice { min-width: 0; flex: 1; display: flex; position: relative; align-items: center; }
+.light-choice svg { position: absolute; left: 5px; pointer-events: none; color: #796637; }
+.light-choice svg:last-child { left: auto; right: 2px; }
+.light-choice select {
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 3px 14px 3px 25px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font-weight: 690;
+  font-size: .8125rem;
+}
+.scene-exit {
+  position: absolute;
+  z-index: 7;
+  top: var(--top);
+  right: var(--right);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #f5e6c6;
+  background: #283932;
+  border-color: #b59666;
+  opacity: .4;
+  font-size: .875rem;
+}
+.scene-exit:hover, .scene-exit:focus-visible { opacity: 1; }
+.interaction-hints {
+  color: #e5d9b8;
+  text-shadow: 0 1px 3px #24332a;
+}
+.world-settings { flex-wrap: wrap; }
+.world-settings input { min-width: 6rem; flex: 1 1 6rem; }
+.build-status.invalid span { color: #8b493d; }
+.world-settings select { background-color: #f8edda; border-radius: 6px; border: 1px solid #cdbd97; padding: 4px 5px; }
+.game:has(.tutorial):not(.example-city) .tutorial { background: #f3e7cd; }
+@media (max-width: 680px) {
+  .brand-name { font-size: .78rem; letter-spacing: .025em; }
+  .scene-controls button { flex-basis: 23px; }
+  .game.tool-select .map-controls { bottom: calc(var(--bottom) + 71px); }
+  .example-city .example-status { left: max(var(--left), env(safe-area-inset-left)); }
+}

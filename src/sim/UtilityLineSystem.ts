@@ -32,7 +32,7 @@ export function editUtilityLine(state: GameState, start: Point, end: Point, kind
     return tile.terrain !== 'water' || tile.road?.kind === 'bridge' || tile.road?.kind === 'elevated' || tile.powerLine
   }))
   if (!buildable.length) {
-    return { ok: false, points: candidates[0], cost: 0, message: '電線で水面を渡るには、橋や高架道路に沿わせてください。' }
+    return { ok: false, points: candidates[0], cost: 0, message: '魔導管で水面を渡るには、橋や高架道路に沿わせてください。' }
   }
   const plans = buildable.map(points => ({
     points,

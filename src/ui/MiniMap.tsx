@@ -3,7 +3,7 @@ import { Maximize2 } from 'lucide-react'
 import { ownedParcels } from '../sim/MapSystem'
 import { ROAD_DIRECTIONS } from '../sim/RoadSystem'
 import { CITY_PALETTE, ZONE_PALETTE } from '../visual/CityPalette'
-import { CameraView, MapButtons, MapCompass, ViewControls } from './Hud'
+import { CameraView, MapButtons, MapCompass, SceneControls, ViewControls } from './Hud'
 import type { CityController } from './useCity'
 import type { CityMap } from '../sim/types'
 import type { ViewMode } from '../render/CameraProjection'
@@ -130,6 +130,7 @@ export function MiniMap({ city, viewMode, onViewMode }: { city: CityController; 
     <aside className="map-controls" aria-label="ミニマップと表示">
       <ViewControls city={city} />
       <CameraView mode={viewMode} onChange={onViewMode} />
+      <SceneControls city={city} />
       <div className="window minimap">
         <button className="map-overview" aria-label="マップ全体を表示" onClick={city.showMapOverview}>
           <Maximize2 size={14} aria-hidden="true" />全体図 <span>{map.width} × {map.height}</span>

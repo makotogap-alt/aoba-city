@@ -105,9 +105,9 @@ function connectUtilities(state: GameState) {
 }
 
 export function createExampleCity(): GameSystem {
-  const city = new GameSystem(EXAMPLE_SEED)
+  const city = new GameSystem(EXAMPLE_SEED, 'diorama', 100)
   const { state } = city
-  state.name = '青羽市・広域見本'
+  state.name = '銀枝の魔法都市'
   state.funds = 420_000
   state.map.center = { x: 49, y: 46 }
   layRoads(state)

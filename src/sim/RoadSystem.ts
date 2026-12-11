@@ -7,6 +7,10 @@ export const ROAD_DIRECTIONS: readonly Point[] = [
   { x: -1, y: 0 }, { x: -1, y: -1 }, { x: 0, y: -1 }, { x: 1, y: -1 },
 ]
 
+export function isSurfaceRoad(kind?: RoadKind): boolean {
+  return kind === 'street' || kind === 'cobble' || kind === 'avenue' || kind === 'arcane'
+}
+
 export function allowsRoadDirection(road: Road, index: number): boolean {
   if (road.direction === 'both') return true
   const heading = ROAD_DIRECTIONS[road.heading]
@@ -97,7 +101,7 @@ function checkRoute(state: GameState, points: Point[], options: RoadOptions): Ro
     }
     if (tile.terrain === 'water') {
       crossesWater = true
-      if (kind === 'street' || kind === 'avenue') {
+      if (isSurfaceRoad(kind)) {
         return { points, valid: false, message: '水面を渡るには橋を使ってください。', cost }
       }
     }
@@ -273,13 +277,14 @@ function seedLine(map: CityMap, waypoints: readonly Point[], surface: 'street' |
 
 export function seedRoads(map: CityMap): void {
   if (map.layout === 'diorama') {
-    const junction = { x: 23, y: 49 }
+    const at = (x: number, y: number): Point => ({ x: Math.round(x * map.width / 100), y: Math.round(y * map.height / 100) })
+    const junction = at(23, 49)
     seedLine(map, [
-      { x: 28, y: 0 }, { x: 26, y: 16 }, { x: 21, y: 31 }, { x: 23, y: 39 },
-      junction, { x: 23, y: 56 }, { x: 27, y: 63 }, { x: 28, y: 76 }, { x: 31, y: 89 },
-      { x: 31, y: map.height - 1 },
+      at(28, 0), at(26, 16), at(21, 31), at(23, 39),
+      junction, at(23, 56), at(27, 63), at(28, 76), at(31, 89),
+      { x: at(31, 0).x, y: map.height - 1 },
     ], 'avenue')
-    const connection = { x: 27, y: junction.y }
+    const connection = { x: junction.x + 4, y: junction.y }
     seedLine(map, [junction, connection], 'street')
     map.startingConnection = connection
     return

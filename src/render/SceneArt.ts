@@ -1,7 +1,7 @@
 import { createIncidentIndicatorReader, createTileIndicatorReader } from '../sim/EnvironmentSystem'
 import { availableParcels, inPlayable, ownedParcels } from '../sim/MapSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
-import type { CityMap, Demolition, GameState, Overlay, Point, RenderPreview, ZoneKind } from '../sim/types'
+import type { Bounds, CityMap, Demolition, GameState, Overlay, Point, RenderPreview, ZoneKind } from '../sim/types'
 import { CITY_PALETTE, ZONE_PALETTE } from '../visual/CityPalette'
 import { FACILITY_COLORS } from '../visual/FacilityTheme'
 import { drawFacilitySymbol } from './BuildingSymbols'
@@ -10,7 +10,7 @@ import { utilityColor } from './UtilityArt'
 
 const zones: ZoneKind[] = ['residential', 'commercial', 'industrial']
 
-export function drawZones(ctx: CanvasRenderingContext2D, map: CityMap) {
+export function drawZones(ctx: CanvasRenderingContext2D, map: CityMap, bounds: Bounds) {
   const fills = new Map(zones.map(zone => [zone, new Path2D()]))
   const edges = new Map(zones.map(zone => [zone, new Path2D()]))
   const at = (x: number, y: number) => {
@@ -19,8 +19,8 @@ export function drawZones(ctx: CanvasRenderingContext2D, map: CityMap) {
     return tile.building === undefined && !tile.road ? tile.zone : undefined
   }
 
-  for (let y = 0; y < map.height; y += 1) {
-    for (let x = 0; x < map.width; x += 1) {
+  for (let y = bounds.y; y < bounds.y + bounds.height; y += 1) {
+    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
       const kind = at(x, y)
       if (!kind) continue
       fills.get(kind)!.rect(x, y, 1, 1)
@@ -212,8 +212,7 @@ export function drawPreview(ctx: CanvasRenderingContext2D, preview: RenderPrevie
   if (!preview.points.length) return
   const facility = preview.facility
   const theme = facility ? FACILITY_COLORS[facility] : undefined
-  const color = !preview.valid ? '#b95453' : preview.tool === 'bulldoze' ? '#bd7651'
-    : preview.zone ? ZONE_PALETTE[preview.zone].ink : ZONE_PALETTE.residential.ink
+  const color = !preview.valid || preview.tool === 'bulldoze' ? '#dc796e' : '#7bc890'
   ctx.save()
   if (preview.utility) {
     const lineColor = preview.valid ? utilityColor[preview.utility] : '#a23e4c'
@@ -232,7 +231,7 @@ export function drawPreview(ctx: CanvasRenderingContext2D, preview: RenderPrevie
   } else if (preview.tool === 'road') {
     drawRoadPreview(ctx, preview, color)
   } else {
-    ctx.fillStyle = preview.valid && theme ? theme.fill + 'b5' : color + '78'
+    ctx.fillStyle = color + '78'
     ctx.strokeStyle = color
     ctx.lineWidth = 0.043
     const area = new Set(preview.points.map(point => `${point.x},${point.y}`))
@@ -282,6 +281,7 @@ const indicatorColors: Record<CoverageMode, { low: number[]; high: number[]; bas
 
 export function paintCoverageOverlay(
   ctx: CanvasRenderingContext2D, state: GameState, mode: CoverageMode, congestion?: ReadonlyMap<number, number>,
+  bounds: Bounds = { x: 0, y: 0, width: state.map.width, height: state.map.height },
 ) {
   const { map } = state
   const groundColors = indicatorColors[mode]
@@ -289,7 +289,7 @@ export function paintCoverageOverlay(
   const persistent = mode === 'pollution' && map.layout === 'diorama'
   const incident = mode === 'health' || mode === 'crime'
   const readWater = mode === 'water' && map.layout === 'diorama' ? utilityNetwork(state).at : undefined
-  const image = ctx.createImageData(map.width, map.height)
+  const image = ctx.createImageData(bounds.width, bounds.height)
   let sample: (point: Point) => number
   if (persistent) {
     sample = point => map.tiles[point.y * map.width + point.x].pollution ?? 0
@@ -303,9 +303,10 @@ export function paintCoverageOverlay(
     const read = createTileIndicatorReader(state, congestion)
     sample = point => read(point)[mode]
   }
-  for (let y = 0; y < map.height; y += 1) {
-    for (let x = 0; x < map.width; x += 1) {
+  for (let y = bounds.y; y < bounds.y + bounds.height; y += 1) {
+    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
       const index = y * map.width + x
+      const pixel = ((y - bounds.y) * bounds.width + x - bounds.x) * 4
       const water = map.tiles[index].terrain === 'water'
       if (water && mode !== 'pollution') continue
       const colors = water && persistent ? waterColors : groundColors
@@ -317,10 +318,10 @@ export function paintCoverageOverlay(
       const waterRisk = supply ? Math.min(1, supply.waterContamination * 3.5) * value : 0
       for (let color = 0; color < 3; color += 1) {
         const normal = colors.low[color] + (colors.high[color] - colors.low[color]) * colorWeight
-        image.data[index * 4 + color] = normal + (waterColors.high[color] - normal) * waterRisk
+        image.data[pixel + color] = normal + (waterColors.high[color] - normal) * waterRisk
       }
       const opacity = persistent ? Math.sqrt(value) : mode === 'pollution' ? Math.min(1, value * 3.5) : strength
-      image.data[index * 4 + 3] = Math.round(255 * Math.min(0.82, colors.base + opacity * colors.intensity))
+      image.data[pixel + 3] = Math.round(255 * Math.min(0.82, colors.base + opacity * colors.intensity))
     }
   }
   ctx.putImageData(image, 0, 0)

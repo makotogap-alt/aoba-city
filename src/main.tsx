@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Check, ChevronDown, CircleAlert, MapPin, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, Eye, MapPin, RotateCcw } from 'lucide-react'
 import { exampleDistricts } from './sim/ExampleCityPlan'
 import { BuildPanel } from './ui/BuildPanel'
 import { BuildToolbar, DemandCard, HintBar, TopBar } from './ui/Hud'
@@ -11,11 +11,12 @@ import { useCity } from './ui/useCity'
 import type { ViewMode } from './render/CameraProjection'
 import './ui/styles.css'
 import './ui/city-shell.css'
+import './ui/arcana.css'
 
 function Game() {
   const city = useCity()
   const [tutorialOpen, setTutorialOpen] = useState(tutorialStartsOpen)
-  const [viewMode, setViewMode] = useState<ViewMode>('plan')
+  const [viewMode, setViewMode] = useState<ViewMode>('city')
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('view') === 'example') city.openExample()
   }, [])
@@ -32,11 +33,12 @@ function Game() {
   }
   const cursor = city.grabbing ? 'grabbing' : city.moveMode || !city.canBuild ? 'browse' : 'build'
   return (
-    <main className={`game tool-${city.tool}${city.isExample ? ' example-city' : ''}`} aria-label="青羽市 街づくりシミュレーション">
+    <main className={`game tool-${city.tool}${city.isExample ? ' example-city' : ''}${city.scenic ? ' scenic-mode' : ''}`} aria-label="ARCANA CITY 魔法都市シミュレーション">
       <canvas ref={city.canvas} className={`game-canvas ${cursor}`} tabIndex={0} aria-label="街の地図"
         onContextMenu={event => event.preventDefault()}
         onPointerDown={city.pointerDown} onPointerMove={city.pointerMove} onPointerUp={city.pointerUp}
         onPointerCancel={city.pointerCancel} onLostPointerCapture={city.pointerCancel} onPointerLeave={city.pointerExit} />
+      {city.scenic ? <button className="window scene-exit" title="景観モードを終了（H）" onClick={city.toggleScenic}><Eye size={16} />景観モードを終了</button> : <>
       <TopBar city={city} />
       <DemandCard city={city} />
       <SidePanel city={city} onTutorial={() => toggleTutorial(true)} />
@@ -67,6 +69,7 @@ function Game() {
       {city.message && <div className={`window toast ${city.message.ok ? 'success' : 'error'}`} key={city.message.id} role="status">
         {city.message.ok ? <Check size={16} /> : <CircleAlert size={16} />}{city.message.text}
       </div>}
+      </>}
     </main>
   )
 }

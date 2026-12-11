@@ -175,10 +175,10 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
     case 'road':
     case 'branch': {
       const branch = stage === 'branch'
-      const why = branch ? 'ここから警察署と病院へ通じる道をつくります。' : '市長、住宅と商店が並ぶ最初の通りをつくりましょう。'
+      const why = branch ? 'ここから衛兵詰所と診療所へ通じる道をつくります。' : '領主さま、住宅と商店が並ぶ最初の通りをつくりましょう。'
       const how = target ? '色付きの丸から白い丸までドラッグします。'
-        : branch ? '街の通りの途中から一般道路を延ばし、交差点をつくります。'
-          : '既存の道から一般道路を延ばします。'
+        : branch ? '街の通りの途中から土の道を延ばし、交差点をつくります。'
+          : '既存の道から土の道を延ばします。'
       step = {
         title: branch ? '交差点から生活道路を延ばそう' : '最初の通りを開通させよう',
         detail: why + how, label: roadTool && target ? '道路の目印へ移動' : '道路ツールを開く',
@@ -201,15 +201,15 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
       step = zoneStep('commercial', '商店に開店準備を頼もう', '家の近くに商店を呼び込み、住民の働き口をつくります。')
       break
     case 'police':
-      step = facilityStep('police', '通りを見守る警察署を建てよう', 'パトカーはこの道路を通って住宅や商店へ向かいます。')
+      step = facilityStep('police', '通りを見守る衛兵詰所を建てよう', '衛兵はこの道路を通って住宅や商店へ向かいます。')
       break
     case 'hospital':
-      step = facilityStep('hospital', '救急車が走れる街にしよう', '救急車が住宅との間を行き来できるよう、生活道路沿いに病院を建てます。')
+      step = facilityStep('hospital', '救護の馬車が走れる街にしよう', '救護の馬車が住宅との間を行き来できるよう、生活道路沿いに診療所を建てます。')
       break
     case 'utilitySites':
       step = power
-        ? facilityStep('water', '街で使う水をくみ上げよう', city.modern ? '取水・浄水場は海・川・湖のそばに建てます。' : '取水・浄水場から周辺の街に水を送ります。')
-        : facilityStep('power', '発電所を建てて電気を届けよう', '住宅や病院でも使う電気をつくります。')
+        ? facilityStep('water', '街で使う水をくみ上げよう', city.modern ? '取水の塔は海・川・湖のそばに建てます。' : '取水の塔から周辺の街に水を送ります。')
+        : facilityStep('power', '魔導塔を建てて魔力を届けよう', '住宅や診療所でも使う魔力をつくります。')
       break
     case 'open': {
       const days = Math.max(0, ...[home, shop, police, hospital, power, water].map(building => (building?.readyAt ?? day) - day))
@@ -221,14 +221,14 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
     case 'utilities': {
       const days = Math.max(0, (power?.readyAt ?? day) - day, (water?.readyAt ?? day) - day)
       if (days > 0) {
-        step = waitStep('電気と水を通す準備をしよう', `設備の完成まであと ${days} 日です。`, days)
+        step = waitStep('魔力と水を通す準備をしよう', `設備の完成まであと ${days} 日です。`, days)
       } else if (connection) {
         const { kind, from, to } = connection
         const wire = kind === 'powerLine'
         const name = UTILITY_LINES[kind].label
         const destination = to.kind === 'residential' ? '住宅街' : to.kind === 'commercial' ? '商店街' : buildingLabel(to.kind)
         step = {
-          title: `${destination}に${wire ? '電気' : '水'}を届けよう`,
+          title: `${destination}に${wire ? '魔力' : '水'}を届けよう`,
           detail: `${buildingLabel(from.kind)}から${destination}へ${name}をつなぎます。${target
             ? '色付きの丸から白い丸までドラッグします。' : '既存の設備をたどって、途中で切れないように延ばします。'}`,
           label: utilityTool && target ? `${name}の目印へ移動` : `${name}ツールを開く`,
@@ -243,7 +243,7 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
         }
       } else {
         const view = observed.has('power') ? 'water' : 'power'
-        const viewName = view === 'power' ? '電力' : '水道'
+        const viewName = view === 'power' ? '魔力' : '水道'
         step = {
           title: '街まで供給が届いたか見てみよう', detail: `情報表示の「${viewName}」で、建物への供給を確認します。`,
           label: `${viewName}の供給範囲を見る`, action: () => city.setOverlay(view),
@@ -253,7 +253,7 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
     }
     case 'services':
       step = {
-        title: '市内の医療と治安を見てみよう', detail: '診療や事件の対応状況と、病院・警察署にどれだけ空きがあるかが分かります。',
+        title: '市内の医療と治安を見てみよう', detail: '診療や事件の対応状況と、診療所・衛兵詰所にどれだけ空きがあるかが分かります。',
         label: '医療と治安を開く', action: () => { city.chooseTool('select'); city.setSide('civic'); city.setOverlay('health') },
       }
       break

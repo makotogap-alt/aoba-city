@@ -3,7 +3,7 @@ import type { Building, BuildingKind, Density, FacilityKind, IncidentFacilityKin
 
 export const GAME_CONFIG = {
   initialSeed: 7284,
-  initialName: '青羽市',
+  initialName: 'アルカナ',
   firstYear: 2025,
   initialFunds: 50_000,
   initialTaxRate: 10,
@@ -66,7 +66,7 @@ export const INCIDENT_CONFIG = {
 export const TAX_BASE: Record<ZoneKind, number> = { residential: 105, commercial: 186, industrial: 160 }
 
 export const UTILITY_LINES: Record<UtilityKind, { label: string; cost: number; upkeep: number }> = {
-  powerLine: { label: '電線', cost: 24, upkeep: 1 },
+  powerLine: { label: '魔導管', cost: 24, upkeep: 1 },
   waterPipe: { label: '水道管', cost: 18, upkeep: 1 },
 }
 
@@ -91,11 +91,13 @@ export const ZONE_CAPACITY: Record<ZoneKind, Record<Exclude<Density, 'auto'>, nu
 }
 
 export const ROADS: Record<RoadKind, { label: string; cost: number; upkeep: number; speed: number; capacity: number }> = {
-  street: { label: '一般道路', cost: 100, upkeep: 2, speed: 40, capacity: 12 },
-  avenue: { label: '幹線道路', cost: 170, upkeep: 4, speed: 60, capacity: 26 },
-  bridge: { label: '橋', cost: 260, upkeep: 5, speed: 50, capacity: 18 },
-  elevated: { label: '高架道路', cost: 290, upkeep: 6, speed: 60, capacity: 22 },
-  tunnel: { label: '地下道路', cost: 340, upkeep: 7, speed: 65, capacity: 22 },
+  street: { label: '土の道', cost: 100, upkeep: 2, speed: 40, capacity: 12 },
+  cobble: { label: '石畳の道', cost: 135, upkeep: 3, speed: 45, capacity: 17 },
+  arcane: { label: '魔導街道', cost: 220, upkeep: 5, speed: 70, capacity: 30 },
+  avenue: { label: '王国街道', cost: 170, upkeep: 4, speed: 60, capacity: 26 },
+  bridge: { label: '石橋', cost: 260, upkeep: 5, speed: 50, capacity: 18 },
+  elevated: { label: '高架街道', cost: 290, upkeep: 6, speed: 60, capacity: 22 },
+  tunnel: { label: '地下街道', cost: 340, upkeep: 7, speed: 65, capacity: 22 },
 }
 
 export const ZONES: Record<ZoneKind, { label: string }> = {
@@ -119,15 +121,15 @@ export interface FacilitySpec {
 }
 
 export const FACILITIES: Record<FacilityKind, FacilitySpec> = {
-  power: { label: '発電所', cost: 3_500, upkeep: 135, range: 28, capacity: 650, width: 2, height: 2 },
-  water: { label: '取水・浄水場', cost: 2_700, upkeep: 105, range: 24, capacity: 540, width: 2, height: 2 },
-  sewage: { label: '下水処理場', cost: 2_400, upkeep: 90, range: 23, capacity: 500, width: 2, height: 2 },
-  waste: { label: 'ごみ処理場', cost: 1_800, upkeep: 85, range: 22, capacity: 440, width: 2, height: 2 },
-  school: { label: '学校', cost: 2_200, upkeep: 110, range: 14, capacity: 260, width: 2, height: 2 },
-  hospital: { label: '病院', cost: 3_200, upkeep: 140, range: 17, capacity: 420, width: 2, height: 2 },
-  police: { label: '警察署', cost: 1_400, upkeep: 80, range: 15, capacity: 280, width: 1, height: 1 },
-  fire: { label: '消防署', cost: 1_450, upkeep: 85, range: 15, capacity: 260, width: 1, height: 1 },
-  park: { label: '公園', cost: 550, upkeep: 22, range: 9, capacity: 210, width: 2, height: 2 },
+  power: { label: '魔導塔', cost: 3_500, upkeep: 135, range: 28, capacity: 650, width: 2, height: 2 },
+  water: { label: '取水の塔', cost: 2_700, upkeep: 105, range: 24, capacity: 540, width: 2, height: 2 },
+  sewage: { label: '浄化庭園', cost: 2_400, upkeep: 90, range: 23, capacity: 500, width: 2, height: 2 },
+  waste: { label: '火の炉', cost: 1_800, upkeep: 85, range: 22, capacity: 440, width: 2, height: 2 },
+  school: { label: '魔導学院', cost: 2_200, upkeep: 110, range: 14, capacity: 260, width: 2, height: 2 },
+  hospital: { label: '診療所', cost: 3_200, upkeep: 140, range: 17, capacity: 420, width: 2, height: 2 },
+  police: { label: '衛兵詰所', cost: 1_400, upkeep: 80, range: 15, capacity: 280, width: 1, height: 1 },
+  fire: { label: '消火隊詰所', cost: 1_450, upkeep: 85, range: 15, capacity: 260, width: 1, height: 1 },
+  park: { label: '森の祭壇', cost: 550, upkeep: 22, range: 9, capacity: 210, width: 2, height: 2 },
 }
 
 const SCENERY: Record<ScenicKind, string> = {

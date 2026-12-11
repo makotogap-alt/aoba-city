@@ -4,8 +4,11 @@ import { createExampleCity } from '../sim/ExampleCity'
 import { GameSystem } from '../sim/GameSystem'
 import { TrafficSystem } from '../sim/TrafficSystem'
 import { GAME_CONFIG, ROADS } from '../sim/config'
-import { deserializeGame, loadGame, saveGame, serializeGame } from '../sim/SaveSystem'
+import { deserializeGame, loadGame, MAX_SAVE_SIZE, saveGame, serializeGame } from '../sim/SaveSystem'
+import { DEFAULT_MAP_SIZE, type MapSize } from '../sim/MapSystem'
+import { occupiedPoints, planBuilding } from '../sim/BuildingSystem'
 import { RenderSystem } from '../render/RenderSystem'
+import type { LightMode } from '../render/RenderSystem'
 import type {
   ActionResult, Demolition, Density, Direction, FacilityKind, Overlay, Point,
   RenderPreview, RoadKind, Signal, Speed, Tool, TutorialHint, UtilityKind, ZoneKind,
@@ -53,6 +56,7 @@ export function useCity() {
   const traffic = useRef<TrafficSystem | null>(null)
   const tutorialHint = useRef<TutorialHint | undefined>(undefined)
   const tutorialSaves = useRef(new WeakMap<GameSystem, number>())
+  const savePending = useRef(false)
   const exampleReturn = useRef<{
     city: GameSystem; speed: Speed; saved: boolean; camera?: { x: number; y: number; zoom: number };
   } | null>(null)
@@ -85,6 +89,9 @@ export function useCity() {
   const [zoom, setZoom] = useState(100)
   const [grabbing, setGrabbing] = useState(false)
   const [moveMode, setMoveMode] = useState(false)
+  const [light, setLight] = useState<LightMode>('auto')
+  const [roofCutaway, setRoofCutaway] = useState(false)
+  const [scenic, setScenic] = useState(false)
   const [isExample, setIsExample] = useState(false)
   const [savedWithResidents, setSavedWithResidents] = useState(false)
   const canBuild = tool !== 'select' && tool !== 'terrain' && tool !== 'transit'
@@ -94,8 +101,9 @@ export function useCity() {
   const preview = useRef<RenderPreview | undefined>(undefined)
   const effects = useRef<Demolition[]>([])
   const keys = useRef(new Set<string>())
-  const view = useRef({ speed, tool, selected, overlay, side })
-  view.current = { speed, tool, selected, overlay, side }
+  const spaceDragged = useRef(false)
+  const view = useRef({ speed, tool, selected, overlay, light, roofCutaway, scenic })
+  view.current = { speed, tool, selected, overlay, light, roofCutaway, scenic }
 
   const setRoadKind = (kind: RoadKind) => {
     selectRoadKind(kind)
@@ -145,6 +153,13 @@ export function useCity() {
   function toggleSide(next: Side) {
     setSide(current => current === next ? null : next)
   }
+  function toggleScenic() {
+    chooseTool('select')
+    setSide(null)
+    setRoofCutaway(false)
+    setOverlay('none')
+    setScenic(value => !value)
+  }
   function toast(result: ActionResult) {
     setMessage({ text: result.message, ok: result.ok, id: performance.now() })
     if (result.ok) refresh()
@@ -160,6 +175,7 @@ export function useCity() {
     setSpeed(1)
     setTool('select')
     setMoveMode(false)
+    setRoofCutaway(false)
     setOverlay('none')
     effects.current = []
     clearGesture()
@@ -171,7 +187,6 @@ export function useCity() {
       city: model.current!, speed, saved: savedWithResidents, camera: renderer.current?.getCamera(),
     }
     replaceCity(createExampleCity())
-    showMapOverview()
     setIsExample(true)
   }
   function leaveExample() {
@@ -188,20 +203,24 @@ export function useCity() {
       window.history.replaceState(null, '', url)
     }
   }
-  const save = () => {
+  const save = async () => {
     if (exampleReturn.current) return toast({ ok: false, message: '保存するには元の街に戻ってください。' })
-    const state = model.current!.state
-    const result = saveGame(state)
-    if (result.ok) tutorialSaves.current.set(model.current!, (tutorialSaves.current.get(model.current!) ?? 0) + 1)
-    if (result.ok && state.metrics.population > 0) setSavedWithResidents(true)
+    if (savePending.current) return
+    savePending.current = true
+    const current = model.current!
+    const result = await saveGame(current.state)
+    savePending.current = false
+    if (result.ok) tutorialSaves.current.set(current, (tutorialSaves.current.get(current) ?? 0) + 1)
+    if (model.current !== current) return
+    if (result.ok && current.state.metrics.population > 0) setSavedWithResidents(true)
     toast(result)
   }
-  const load = () => {
-    const state = loadGame()
+  const load = async () => {
+    const current = model.current
+    const state = await loadGame()
+    if (current !== model.current) return
     if (!state) return toast({ ok: false, message: '保存データを読み込めませんでした。' })
-    const next = new GameSystem(state.seed)
-    next.replaceState(state)
-    replaceCity(next, true)
+    replaceCity(new GameSystem(state), true)
     toast({ ok: true, message: `${state.name}を読み込みました。` })
   }
   const exportSave = () => {
@@ -215,18 +234,16 @@ export function useCity() {
   }
   const importSave = async (file: File) => {
     try {
-      if (file.size > 5_000_000) throw new Error('size')
+      if (file.size > MAX_SAVE_SIZE) throw new Error('size')
       const state = deserializeGame(await file.text())
       if (!state) throw new Error('data')
-      const next = new GameSystem(state.seed)
-      next.replaceState(state)
-      replaceCity(next)
+      replaceCity(new GameSystem(state))
       toast({ ok: true, message: `${state.name}を読み込みました。` })
     } catch {
       toast({ ok: false, message: '有効なセーブデータを選択してください。' })
     }
   }
-  const newCity = (seed: number) => replaceCity(new GameSystem(seed))
+  const newCity = (seed: number, size: MapSize = DEFAULT_MAP_SIZE) => replaceCity(new GameSystem(seed, 'diorama', size))
   const cameraCenter = (point: Point, resetZoom = false) => renderer.current?.focus(point, resetZoom)
   const zoomBy = (factor: number, x?: number, y?: number) => {
     renderer.current?.zoomBy(factor, x, y)
@@ -286,9 +303,10 @@ export function useCity() {
       }
       if (effects.current.length) effects.current = effects.current.filter(effect => time - effect.time < 850)
       render.draw(city.state, {
-        overlay: state.overlay, tool: state.tool, preview: preview.current, selected: state.selected ?? undefined,
-        tutorialHint: tutorialHint.current, lineOrigin: lineAnchor.current ?? undefined,
+        overlay: state.overlay, tool: state.tool, preview: preview.current, selected: state.scenic ? undefined : state.selected ?? undefined,
+        tutorialHint: state.scenic ? undefined : tutorialHint.current, lineOrigin: lineAnchor.current ?? undefined,
         vehicles: flow.cars, congestion: flow.congestion, demolitions: effects.current, now: time,
+        light: state.light, roofCutaway: state.roofCutaway,
       })
       if (shownZoom !== render.zoomPercent) {
         shownZoom = render.zoomPercent
@@ -309,8 +327,8 @@ export function useCity() {
     }
   }, [])
 
-  const keyboard = useRef({ save, chooseTool, clearGesture, zoomBy, resetCamera })
-  keyboard.current = { save, chooseTool, clearGesture, zoomBy, resetCamera }
+  const keyboard = useRef({ save, chooseTool, clearGesture, zoomBy, resetCamera, toggleScenic })
+  keyboard.current = { save, chooseTool, clearGesture, zoomBy, resetCamera, toggleScenic }
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return
@@ -330,19 +348,25 @@ export function useCity() {
       if (event.repeat) return
       if (key === ' ') {
         event.preventDefault()
-        setSpeed(previous => previous ? 0 : 1)
+        keys.current.add(' ')
+        spaceDragged.current = false
       }
       if (key === 'Escape') {
-        keyboard.current.clearGesture()
+        if (view.current.scenic) keyboard.current.toggleScenic()
+        else keyboard.current.chooseTool('select')
         setSide(null)
       }
+      if (key === 'h') keyboard.current.toggleScenic()
       if (key === '+' || key === '=') keyboard.current.zoomBy(1.2)
       if (key === '-') keyboard.current.zoomBy(1 / 1.2)
       if (key === '0') keyboard.current.resetCamera()
       const matched = toolList.find(item => item.key.toLowerCase() === key)
-      if (matched) keyboard.current.chooseTool(matched.id)
+      if (matched && !view.current.scenic) keyboard.current.chooseTool(matched.id)
     }
-    const released = (event: KeyboardEvent) => keys.current.delete(event.key.length === 1 ? event.key.toLowerCase() : event.key)
+    const released = (event: KeyboardEvent) => {
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
+      if (keys.current.delete(key) && key === ' ' && !spaceDragged.current) setSpeed(previous => previous ? 0 : 1)
+    }
     const blur = () => keys.current.clear()
     window.addEventListener('keydown', pressed)
     window.addEventListener('keyup', released)
@@ -396,17 +420,26 @@ export function useCity() {
       setEstimate({ cost: plan.cost, valid: plan.ok })
     } else if (tool === 'zone' || tool === 'power' || tool === 'water' || tool === 'facility') {
       const kind = tool === 'zone' ? zoneKind : selectedFacility
-      const plan = current.place(point, kind, density, false)
+      const plan = planBuilding(current.state, point, kind, density)
       preview.current = {
         points: plan.points ?? [point], valid: plan.ok, tool,
         zone: tool === 'zone' ? zoneKind : undefined,
         facility: tool === 'zone' ? undefined : selectedFacility,
+        construction: true,
+        building: plan.building,
       }
       setEstimate({ cost: plan.cost, valid: plan.ok })
     } else if (tool === 'bulldoze') {
       const points = plotPoints(point, drag)
       const plan = current.demolish(points, false)
-      preview.current = { points, valid: plan.ok, tool }
+      const { map, buildings } = current.state
+      const targets = new Map(points.map(site => [pointKey(site), site]))
+      const ids = new Set(points.map(site => site.x < 0 || site.x >= map.width ? undefined : map.tiles[site.y * map.width + site.x]?.building))
+      for (const building of buildings) {
+        if (!ids.has(building.id)) continue
+        for (const site of occupiedPoints(building)) targets.set(pointKey(site), site)
+      }
+      preview.current = { points: [...targets.values()], valid: plan.ok, tool }
       setEstimate({ cost: plan.cost, valid: plan.ok })
     } else {
       clearPreview()
@@ -418,7 +451,9 @@ export function useCity() {
     event.currentTarget.focus({ preventScroll: true })
     const client = { x: event.clientX, y: event.clientY }
     const drag = { id: event.pointerId, startClient: client, moved: false }
-    const forcePan = event.button !== 0 || event.altKey || event.shiftKey || moveMode
+    const space = keys.current.has(' ')
+    if (space) spaceDragged.current = true
+    const forcePan = event.button !== 0 || event.altKey || event.shiftKey || moveMode || space || scenic
     if (forcePan || !canBuild) {
       // Browsing also starts on the table around the map. Only a regular click inspects a tile.
       gesture.current = { ...drag, kind: 'pan', client, inspectOnClick: !forcePan && tool === 'select' }
@@ -456,7 +491,7 @@ export function useCity() {
       }
       return
     }
-    if (!canBuild || moveMode || event.altKey || event.shiftKey) {
+    if (!canBuild || moveMode || event.altKey || event.shiftKey || keys.current.has(' ') || scenic) {
       if (preview.current) clearPreview()
       return
     }
@@ -552,7 +587,7 @@ export function useCity() {
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
     facility, setFacility, selectedFacility, modern, powerItem, choosePowerItem, waterItem, chooseWaterItem,
     utility, removeLine, setRemoveLine, lineOrigin, estimate, message, zoom, grabbing,
-    canBuild, moveMode, toggleMoveMode,
+    canBuild, moveMode, toggleMoveMode, light, setLight, roofCutaway, setRoofCutaway, scenic, toggleScenic,
     toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, showMapOverview, clearGesture,
     pointerDown, pointerMove, pointerUp, pointerCancel, pointerExit: () => { if (!gesture.current) clearPreview() },
   }

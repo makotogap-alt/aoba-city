@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   ArrowDownRight, ArrowUpRight, ChevronDown, ChevronUp, CircleHelp, Compass,
-  Box, Feather, Gauge, Landmark, Map, Menu, Pause, Play, Plus, Minus, ScanLine, Smile, Users, Wallet, Waves, X,
+  Box, EyeOff, Feather, Gauge, Gem, Landmark, Map, Menu, Pause, Play, Plus, Minus, ScanLine, Smile, Sun, Users, Wallet, X,
 } from 'lucide-react'
 import { GAME_CONFIG, ZONES } from '../sim/config'
 import { ZONE_PALETTE } from '../visual/CityPalette'
@@ -11,6 +11,7 @@ import { currency, number, overlays, signedCurrency, toolList, zoneKinds } from 
 import { CivicNotices } from './CivicPanel'
 import type { CityController } from './useCity'
 import type { ViewMode } from '../render/CameraProjection'
+import { lightModes, type LightMode } from '../render/ArcanaLight'
 
 export function TopBar({ city }: { city: CityController }) {
   const { name, metrics, funds, day } = city.state
@@ -23,8 +24,8 @@ export function TopBar({ city }: { city: CityController }) {
   return (
     <header className="top-hud">
       <button className="window city-brand" onClick={() => city.toggleSide('city')} aria-label="都市統計" title="都市ダッシュボード">
-        <span className="brand-mark" aria-hidden="true"><Waves size={26} strokeWidth={1.75} /></span>
-        <span className="brand-copy"><span className="brand-name">{name}</span><span className="brand-caption">AOBA BAY</span></span>
+        <span className="brand-mark" aria-hidden="true"><Gem size={25} strokeWidth={1.55} /></span>
+        <span className="brand-copy"><span className="brand-name">ARCANA CITY</span><span className="brand-caption">{name}</span></span>
         <ChevronDown size={14} className="brand-chevron" />
       </button>
       <section className="window metrics" aria-label="都市の指標">
@@ -132,8 +133,25 @@ export function ViewControls({ city }: { city: CityController }) {
 export function CameraView({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
   return <div className="window camera-view" role="group" aria-label="視点の切り替え">
     <button aria-pressed={mode === 'city'} onClick={() => onChange('city')}><Box size={16} />立体</button>
-    <button aria-pressed={mode === 'plan'} onClick={() => onChange('plan')}><Map size={16} />真上</button>
+    <button aria-pressed={mode === 'plan'} onClick={() => onChange('plan')}><Map size={16} />平面図</button>
   </div>
+}
+
+export function SceneControls({ city }: { city: CityController }) {
+  return (
+    <div className="window scene-controls" aria-label="景観の設定">
+      <label className="light-choice">
+        <Sun size={16} aria-hidden="true" />
+        <select aria-label="昼夜の表示" value={city.light} onChange={event => city.setLight(event.target.value as LightMode)}>
+          {lightModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <ChevronDown size={12} aria-hidden="true" />
+      </label>
+      <button aria-label="建物を透過" title="建物を透過" aria-pressed={city.roofCutaway}
+        onClick={() => city.setRoofCutaway(!city.roofCutaway)}><Box size={16} /></button>
+      <button aria-label="景観モード" title="景観モード（H）" onClick={city.toggleScenic}><EyeOff size={16} /></button>
+    </div>
+  )
 }
 
 export function MapButtons({ city }: { city: CityController }) {
@@ -150,5 +168,5 @@ export function MapCompass() {
 }
 
 export function HintBar({ building }: { building: boolean }) {
-  return <div className="interaction-hints" aria-label="地図の基本操作"><Feather size={14} /><span>{building ? 'Shift＋ドラッグで移動' : 'ドラッグで移動'}</span><i /><span>スクロールで拡大・縮小</span></div>
+  return <div className="interaction-hints" aria-label="地図の基本操作"><Feather size={14} /><span>{building ? 'Space＋ドラッグで移動' : 'ドラッグで移動'}</span><i /><span>スクロールで拡大・縮小</span></div>
 }

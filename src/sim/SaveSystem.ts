@@ -1,11 +1,12 @@
 import { FACILITIES, ROADS, ZONES } from './config'
-import { parcelById, unlockDiorama } from './MapSystem'
+import { mapTile, parcelById, unlockDiorama } from './MapSystem'
 import { emptyIncidentState } from './IncidentStatus'
-import type { ActionResult, GameState } from './types'
+import type { ActionResult, GameState, Tile } from './types'
 
-const VERSION = 1
+const VERSION = 2
 const STORAGE_KEY = 'aoba-city-save-v1'
-const MAX_SAVE_SIZE = 8_000_000
+const DATABASE_MARKER = 'arcana-indexed-save'
+export const MAX_SAVE_SIZE = 64_000_000
 const BUILDING_KINDS = new Set([
   ...Object.keys(ZONES), ...Object.keys(FACILITIES),
   'harbor', 'hall', 'boathouse', 'farm', 'cottage', 'greenhouse', 'plaza', 'lighthouse',
@@ -99,7 +100,7 @@ function validState(value: unknown): value is GameState {
   if (!object(value) || !integer(value.seed, 0, 0xffffffff) || !text(value.name) || !integer(value.day) || !number(value.funds)) return false
   if (!integer(value.nextBuildingId, 1) || !integer(value.revision) || !integer(value.terrainRevision) || !integer(value.roadRevision)) return false
   const { map, buildings, history, taxes, metrics } = value
-  if (!object(map) || !integer(map.width, 1, 256) || !integer(map.height, 1, 256)) return false
+  if (!object(map) || !integer(map.width, 1, 500) || !integer(map.height, 1, 500)) return false
   const { width, height, layout, playable, center, tiles, landmarks, startingConnection, purchasedParcels } = map
   if (layout !== undefined && layout !== 'coastal' && layout !== 'diorama') return false
   if (!validIncidents(value.incidents, value.day, width, height)) return false
@@ -141,15 +142,57 @@ function validState(value: unknown): value is GameState {
   return object(demand) && Object.keys(ZONES).every((kind) => unit(demand[kind]))
 }
 
+const tileFields = ['terrain', 'elevation', 'forest', 'road', 'zone', 'density', 'building', 'powerLine', 'waterPipe', 'pollution'] as const
+
+/** Save the seeded terrain implicitly and encode only modified values. */
 export function serializeGame(state: GameState): string {
-  return JSON.stringify({ version: VERSION, state })
+  const { tiles, ...map } = state.map
+  const { width, height, layout } = map
+  const changes: [number, Partial<Tile>][] = []
+  for (const [index, tile] of tiles.entries()) {
+    const base = mapTile(state.seed, index % width, Math.floor(index / width), width, height, layout)
+    const delta: Partial<Tile> = {}
+    let changed = false
+    for (const field of tileFields) {
+      if (tile[field] === base[field]) continue
+      Object.assign(delta, { [field]: tile[field] })
+      changed = true
+    }
+    if (changed) changes.push([index, delta])
+  }
+  return JSON.stringify({ version: VERSION, state: { ...state, map: { ...map, changes } } })
+}
+
+function restoreTiles(value: Fields): boolean {
+  const { map, seed } = value
+  if (!integer(seed, 0, 0xffffffff) || !object(map) || !integer(map.width, 1, 500) || !integer(map.height, 1, 500)) return false
+  const { width, height, layout, changes } = map
+  if (layout !== undefined && layout !== 'coastal' && layout !== 'diorama') return false
+  if (!Array.isArray(changes) || changes.length > width * height) return false
+  const tiles = Array.from({ length: width * height }, (_, index) =>
+    mapTile(seed, index % width, Math.floor(index / width), width, height, layout),
+  )
+  let previous = -1
+  for (const change of changes) {
+    if (!Array.isArray(change) || change.length !== 2 || !integer(change[0], previous + 1, tiles.length - 1) || !object(change[1])) return false
+    const [index, fields] = change
+    for (const field of tileFields) {
+      if (Object.hasOwn(fields, field)) Object.assign(tiles[index], { [field]: fields[field] })
+    }
+    previous = index
+  }
+  delete map.changes
+  map.tiles = tiles
+  return true
 }
 
 export function deserializeGame(data: string): GameState | null {
   if (data.length > MAX_SAVE_SIZE) return null
   try {
     const value: unknown = JSON.parse(data)
-    if (!object(value) || value.version !== VERSION || !validState(value.state)) return null
+    if (!object(value) || !object(value.state)) return null
+    if (value.version === VERSION ? !restoreTiles(value.state) : value.version !== 1) return null
+    if (!validState(value.state)) return null
     value.state.incidents ??= emptyIncidentState()
     value.state.expansionSavings ??= Math.max(0, value.state.history.reduce((sum, month) => sum + month.balance, 0))
     unlockDiorama(value.state.map)
@@ -159,19 +202,42 @@ export function deserializeGame(data: string): GameState | null {
   }
 }
 
-export function saveGame(state: GameState): ActionResult {
+function databaseSave<T>(mode: IDBTransactionMode, useSlot: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('arcana-city-saves', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('cities')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const database = request.result
+      const transaction = database.transaction('cities', mode)
+      const operation = useSlot(transaction.objectStore('cities'))
+      transaction.oncomplete = () => { database.close(); resolve(operation.result) }
+      transaction.onabort = () => { database.close(); reject(transaction.error) }
+    }
+  })
+}
+
+export async function saveGame(state: GameState): Promise<ActionResult> {
   try {
-    localStorage.setItem(STORAGE_KEY, serializeGame(state))
+    const data = serializeGame(state)
+    if (data.length > MAX_SAVE_SIZE) throw new Error('City exceeds the save limit')
+    try {
+      localStorage.setItem(STORAGE_KEY, data)
+    } catch {
+      await databaseSave('readwrite', store => store.put(data, 'current'))
+      localStorage.setItem(STORAGE_KEY, DATABASE_MARKER)
+    }
     return { ok: true, message: 'このブラウザに都市を保存しました。' }
   } catch {
     return { ok: false, message: '保存領域を利用できません。セーブデータをファイルに書き出せます。' }
   }
 }
 
-export function loadGame(): GameState | null {
+export async function loadGame(): Promise<GameState | null> {
   try {
-    const data = localStorage.getItem(STORAGE_KEY)
-    return data ? deserializeGame(data) : null
+    const local = localStorage.getItem(STORAGE_KEY)
+    const data: unknown = local === DATABASE_MARKER ? await databaseSave('readonly', store => store.get('current')) : local
+    return typeof data === 'string' ? deserializeGame(data) : null
   } catch {
     return null
   }

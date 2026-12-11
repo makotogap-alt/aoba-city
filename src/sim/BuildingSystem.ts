@@ -99,7 +99,7 @@ export function planBuilding(state: GameState, point: Point, kind: BuildingKind,
     preview = points
     buildable = true
     if (kind === 'water' && state.map.layout === 'diorama' && !watersideTiles(state.map, footprint).length) {
-      return { ok: false, message: '取水・浄水場は海・川・湖に面した陸地に置いてください。', cost, points }
+      return { ok: false, message: '取水の塔は海・川・湖に面した陸地に置いてください。', cost, points }
     }
     const entrance = findEntrance(state.map, footprint)
     if (!entrance) continue

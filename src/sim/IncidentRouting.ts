@@ -10,7 +10,7 @@ interface Network {
   outgoing: (number[] | undefined)[]
   incoming: (number[] | undefined)[]
   gateways: number[]
-  searches: Map<string, Int32Array>
+  searches: Map<string, Map<number, number>>
 }
 
 const networks = new WeakMap<CityMap, Network>()
@@ -57,24 +57,25 @@ function networkFor(state: GameState): Network {
       entries.push(index)
     }
   }
-  const network = { revision: roadRevision, outgoing, incoming, gateways, searches: new Map<string, Int32Array>() }
+  const network = { revision: roadRevision, outgoing, incoming, gateways, searches: new Map<string, Map<number, number>>() }
   networks.set(map, network)
   return network
 }
 
-function search(network: Network, starts: readonly number[], range: number, reverse: boolean, key: string): Int32Array {
+function search(network: Network, starts: readonly number[], range: number, reverse: boolean, key: string): Map<number, number> {
   const cached = network.searches.get(key)
   if (cached) return cached
   const links = reverse ? network.incoming : network.outgoing
-  const steps = new Int32Array(links.length).fill(-1)
+  const steps = new Map<number, number>()
   const queue = starts.slice()
-  for (const start of starts) steps[start] = 0
+  for (const start of starts) steps.set(start, 0)
   for (let head = 0; head < queue.length; head++) {
     const current = queue[head]
-    if (steps[current] >= range) continue
+    const distance = steps.get(current)!
+    if (distance >= range) continue
     for (const next of links[current] ?? []) {
-      if (steps[next] !== -1) continue
-      steps[next] = steps[current] + 1
+      if (steps.has(next)) continue
+      steps.set(next, distance + 1)
       queue.push(next)
     }
   }
@@ -98,9 +99,9 @@ export function incidentTravelReader(
   return entrance => {
     if (!entrance || !inBounds(map, entrance)) return undefined
     const index = cell(map, entrance)
-    const outwardSteps = outbound[index]
-    const returnSteps = returning?.[index] ?? outwardSteps
-    return outwardSteps < 0 || returnSteps < 0 ? undefined : Math.max(outwardSteps, returnSteps)
+    const outwardSteps = outbound.get(index)
+    const returnSteps = returning ? returning.get(index) : outwardSteps
+    return outwardSteps === undefined || returnSteps === undefined ? undefined : Math.max(outwardSteps, returnSteps)
   }
 }
 
@@ -111,9 +112,9 @@ export function regionalIncidentTravelReader(state: GameState, kind: IncidentKin
   return entrance => {
     if (!entrance || !inBounds(state.map, entrance)) return undefined
     const index = cell(state.map, entrance)
-    const outwardSteps = outbound[index]
-    const returnSteps = returning?.[index] ?? outwardSteps
-    return outwardSteps < 0 || returnSteps < 0 ? undefined : Math.max(outwardSteps, returnSteps)
+    const outwardSteps = outbound.get(index)
+    const returnSteps = returning ? returning.get(index) : outwardSteps
+    return outwardSteps === undefined || returnSteps === undefined ? undefined : Math.max(outwardSteps, returnSteps)
   }
 }
 

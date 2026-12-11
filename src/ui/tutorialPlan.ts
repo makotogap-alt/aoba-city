@@ -2,7 +2,7 @@ import { findEntrance, isReady, planBuilding } from '../sim/BuildingSystem'
 import { FACILITIES } from '../sim/config'
 import { incidentTravelReader } from '../sim/IncidentRouting'
 import { inPlayable, tileAt, watersideTiles } from '../sim/MapSystem'
-import { previewRoad, roadNeighbors } from '../sim/RoadSystem'
+import { isSurfaceRoad, previewRoad, roadNeighbors } from '../sim/RoadSystem'
 import { editUtilityLine } from '../sim/UtilityLineSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
 import type { Bounds, Building, FacilityKind, GameState, IncidentFacilityKind, Point, Tile, TutorialHint, UtilityKind, ZoneKind } from '../sim/types'
@@ -19,7 +19,7 @@ const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.
 const location = (index: number, width: number): Point => ({ x: index % width, y: Math.floor(index / width) })
 
 function surfaceRoad(tile?: Tile) {
-  return tile?.road?.kind === 'street' || tile?.road?.kind === 'avenue'
+  return isSurfaceRoad(tile?.road?.kind)
 }
 
 function emptyLand(tile?: Tile) {
@@ -189,6 +189,18 @@ export function tutorialTarget(
     const point = location(index, map.width)
     return inPlayable(map, point) ? [point] : []
   })
+  const frontages = (width: number, height: number) => {
+    const candidates = new Map<number, Point>()
+    for (const street of streets()) {
+      for (let y = street.y - height; y <= street.y + 1; y++) {
+        for (let x = street.x - width; x <= street.x + 1; x++) {
+          const point = { x, y }
+          if (emptyLand(tileAt(map, point)) && inPlayable(map, point)) candidates.set(y * map.width + x, point)
+        }
+      }
+    }
+    return [...candidates.values()]
+  }
 
   if (stage === 'road' || stage === 'branch') {
     const branch = stage === 'branch'
@@ -220,7 +232,7 @@ export function tutorialTarget(
       if (hint) return hint
     }
     const score = (point: Point, entrance: Point) => distance(point, center) + ((tileAt(map, entrance)?.road?.builtAt ?? -1) >= 0 ? 0 : 7)
-    const options = lots().flatMap(point => {
+    const options = frontages(1, 1).flatMap(point => {
       const entrance = findEntrance(map, { ...point, width: 1, height: 1 })
       return entrance ? [{ point, score: score(point, entrance) }] : []
     }).sort((a, b) => a.score - b.score)
@@ -241,7 +253,8 @@ export function tutorialTarget(
       const hint = plot(reserved)
       if (hint) return hint
     }
-    for (const point of lots().sort(nearCenter)) {
+    const { width, height } = FACILITIES[facility]
+    for (const point of frontages(width, height).sort(nearCenter)) {
       const hint = plot(point)
       if (hint) return hint
     }

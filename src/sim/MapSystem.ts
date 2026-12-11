@@ -1,6 +1,8 @@
 import type { Bounds, CityMap, MapLayout, Point, Terrain, Tile } from './types'
 
-const DIORAMA_SIZE = 100
+export const MAP_SIZES = [100, 200, 300, 500] as const
+export type MapSize = typeof MAP_SIZES[number]
+export const DEFAULT_MAP_SIZE: MapSize = 300
 const DISTRICT_SIZE = 20
 const COASTAL_PARCEL_SIZE = 16
 const SAND_LINE = 1.2
@@ -128,14 +130,23 @@ export function sampleTerrain(seed: number, x: number, y: number, layout: MapLay
   return layout === 'diorama' ? sampleDioramaTerrain(seed, x, y) : sampleCoastalTerrain(seed, x, y)
 }
 
-export function generateMap(seed: number, layout: MapLayout = 'diorama'): CityMap {
+export function mapTile(seed: number, x: number, y: number, width: number, height: number, layout?: MapLayout): Tile {
+  if (layout !== 'diorama' || (width === 100 && height === 100)) return sampleTerrain(seed, x + .5, y + .5, layout)
+  const base = sampleDioramaTerrain(seed, (x + .5) * 100 / width, (y + .5) * 100 / height)
+  const cover = base.forest + .24 * (noise(seed ^ 0x62af, x, y, 7) - .5)
+  return terrainSample(base.elevation, cover)
+}
+
+export function generateMap(seed: number, layout: MapLayout = 'diorama', size: MapSize = DEFAULT_MAP_SIZE): CityMap {
   const diorama = layout === 'diorama'
-  const width = diorama ? DIORAMA_SIZE : 80
-  const height = diorama ? DIORAMA_SIZE : 62
+  const width = diorama ? size : 80
+  const height = diorama ? size : 62
   const tiles = Array.from({ length: width * height }, (_, index) =>
-    sampleTerrain(seed, index % width + 0.5, Math.floor(index / width) + 0.5, layout),
+    mapTile(seed, index % width, Math.floor(index / width), width, height, layout),
   )
   const variation = hash(seed, 13, 71) * 2 - 1
+  const scale = size / 100
+  const landmark = (name: string, x: number, y: number, kind: 'water' | 'land') => ({ name, x: x * scale, y: y * scale, kind })
 
   return {
     width,
@@ -145,12 +156,12 @@ export function generateMap(seed: number, layout: MapLayout = 'diorama'): CityMa
     playable: diorama ? { x: 0, y: 0, width, height }
       : { x: 17, y: 18, width: COASTAL_PARCEL_SIZE, height: COASTAL_PARCEL_SIZE },
     purchasedParcels: [],
-    center: diorama ? { x: 30, y: 50 } : { x: 25, y: 26 },
+    center: diorama ? { x: Math.round(23 * scale) + 7, y: Math.round(49 * scale) + 1 } : { x: 25, y: 26 },
     landmarks: diorama ? [
-      { name: '青羽湾', x: 86, y: 53, kind: 'water' },
-      { name: '凪見川', x: 48, y: dioramaRiverY(48, variation), kind: 'water' },
-      { name: '風見の森', x: 12, y: 43, kind: 'land' },
-      { name: '水鏡湖', ...lakePosition(variation), kind: 'water' },
+      landmark('ルーン湾', 86, 53, 'water'),
+      landmark('銀枝川', 48, dioramaRiverY(48, variation), 'water'),
+      landmark('古森', 12, 43, 'land'),
+      landmark('月鏡湖', lakePosition(variation).x, lakePosition(variation).y, 'water'),
     ] : [
       { name: '青羽湾', x: 52, y: 31, kind: 'water' },
       { name: '凪見川', x: 30, y: 43, kind: 'water' },

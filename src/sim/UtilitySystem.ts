@@ -33,6 +33,7 @@ interface UtilityNetwork {
 }
 
 const cached = new WeakMap<GameState, { day: number; revision: number; network: UtilityNetwork }>()
+const topology = new WeakMap<CityMap, { revision: number; networks: Partial<Record<UtilityKind, Omit<Network, 'components'> & { count: number }>> }>()
 const zero: UtilitySupply = { power: 0, water: 0, sewage: 0, garbage: 0, waterContamination: 0 }
 const neighbors: readonly Point[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }]
 
@@ -41,7 +42,17 @@ export function intakeContamination(map: CityMap, lot: Bounds): number {
   return water.reduce((sum, tile) => sum + (tile.pollution ?? 0), 0) / Math.max(1, water.length)
 }
 
-function networkFor(map: CityMap, kind: UtilityKind): Network {
+function networkFor({ map, revision }: GameState, kind: UtilityKind): Network {
+  let entry = topology.get(map)
+  if (entry?.revision !== revision) {
+    entry = { revision, networks: {} }
+    topology.set(map, entry)
+  }
+  const cachedTopology = entry.networks[kind]
+  if (cachedTopology) {
+    const { ids, sites, count } = cachedTopology
+    return { ids, sites, components: Array.from({ length: count }, () => ({ supply: 0, demand: 0, treatment: 0, contaminated: 0 })) }
+  }
   const ids = new Int32Array(map.tiles.length).fill(-1)
   const sites: Point[] = []
   const components: Component[] = []
@@ -67,6 +78,7 @@ function networkFor(map: CityMap, kind: UtilityKind): Network {
       }
     }
   }
+  entry.networks[kind] = { ids, sites, count: components.length }
   return { ids, sites, components }
 }
 
@@ -126,8 +138,8 @@ function legacyUtilities(state: GameState): UtilityNetwork {
 
 function calculateNetwork(state: GameState): UtilityNetwork {
   const { map } = state
-  const electric = networkFor(map, 'powerLine')
-  const pipes = networkFor(map, 'waterPipe')
+  const electric = networkFor(state, 'powerLine')
+  const pipes = networkFor(state, 'waterPipe')
   const networks = { powerLine: electric, waterPipe: pipes }
   const buildings = state.buildings.filter(building => active(building, state))
   const occupied = new Map(state.buildings.map(building => [building.id, building]))

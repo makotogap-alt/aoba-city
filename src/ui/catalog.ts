@@ -10,7 +10,7 @@ export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string 
   { id: 'select', title: '選択', icon: MousePointer2, key: 'Q' },
   { id: 'road', title: '道路', icon: Route, key: '1' },
   { id: 'zone', title: '区域', icon: Layers3, key: '2' },
-  { id: 'power', title: '電力', icon: Zap, key: '3' },
+  { id: 'power', title: '魔力', icon: Zap, key: '3' },
   { id: 'water', title: '水道', icon: Droplets, key: '4' },
   { id: 'facility', title: '公共施設', icon: Building2, key: '5' },
   { id: 'transit', title: '公共交通', icon: BusFront, key: '6' },
@@ -22,7 +22,7 @@ export const zoneKinds = ['residential', 'commercial', 'industrial'] as const
 export const overlays: { id: Overlay; title: string; icon: LucideIcon; caption?: string }[] = [
   { id: 'none', title: '標準', icon: MapIcon },
   { id: 'traffic', title: '交通量', icon: CarFront, caption: '交通量　少 → 多' },
-  { id: 'power', title: '電力', icon: Zap, caption: '実線は通電、点線は電源なし' },
+  { id: 'power', title: '魔力', icon: Zap, caption: '実線は通電、点線は電源なし' },
   { id: 'water', title: '水道', icon: Droplets, caption: '実線は通水、紫は供給水に汚染あり' },
   { id: 'pollution', title: '汚染', icon: Wind, caption: '赤は土壌汚染、紫は水質汚染' },
   { id: 'value', title: '地価', icon: MapPin, caption: '地価　低 → 高' },

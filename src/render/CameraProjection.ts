@@ -11,14 +11,12 @@ export interface Projection {
 
 export type ViewCorners = readonly [Point, Point, Point, Point]
 
-const yaw = -27 * Math.PI / 180
-const pitch = 0.70
-const cosine = Math.cos(yaw)
-const sine = Math.sin(yaw)
+export const TILE_WIDTH = 64
+export const TILE_HEIGHT = 32
 
 const projections: Record<ViewMode, Projection> = {
   plan: { a: 1, b: 0, c: 0, d: 1 },
-  city: { a: cosine, b: pitch * sine, c: -sine, d: pitch * cosine },
+  city: { a: 1, b: TILE_HEIGHT / TILE_WIDTH, c: -1, d: TILE_HEIGHT / TILE_WIDTH },
 }
 
 export function groundProjection(mode: ViewMode): Projection {

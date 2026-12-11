@@ -1,17 +1,21 @@
-import type { Bounds, CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
-import { CITY_PALETTE } from '../visual/CityPalette'
-import { buildingHitBounds, drawBuilding } from './BuildingArt'
-import { fitScale, footprintDepth, groundProjection, hitsRaisedFootprint, projectPoint, unprojectPoint, viewCorners, type ViewMode } from './CameraProjection'
-import { drawIncidentMarkers, drawIncidentReach, paintIncidentReach, previewServiceSite, type ServiceSite } from './IncidentArt'
-import { drawRoads, drawTrafficFlow, drawTunnels, drawVehicle, trafficFlowPaths } from './RoadArt'
-import {
-  drawDemolition, drawLandmarkLabels, drawPlayableBounds, drawPreview, drawRoadOrigin, drawSelection, drawZones, paintCoverageOverlay,
-} from './SceneArt'
-import { drawFlora, drawMapTray, drawTerrain, SEA_COLOR, TABLE_COLOR } from './TerrainArt'
+import type { Bounds, Building, CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
+import { utilityNetwork } from '../sim/UtilitySystem'
+import { createIncidentCoverageReader } from '../sim/IncidentRouting'
+import { tileAt } from '../sim/MapSystem'
+import { CHUNK_SIZE, GroundCache } from './ArcanaGround'
+import { ambientAt, animateDetail, pixelGlow, tintScene, type LightMode } from './ArcanaLight'
+import { ArcanaSprites, ART_CELL } from './ArcanaSprites'
+import { pixelCanvas, pixelSeed, Pixels, type SpriteFrame } from './PixelArt'
+import { fitScale, footprintDepth, groundProjection, projectPoint, TILE_WIDTH, unprojectPoint, viewCorners, type Projection, type ViewMode } from './CameraProjection'
+import { drawIncidentMarkers, previewServiceSite } from './IncidentArt'
+import { drawTrafficFlow, trafficFlowPaths } from './RoadArt'
+import { drawDemolition, drawPlayableBounds, drawPreview, drawRoadOrigin, drawSelection, drawZones, paintCoverageOverlay } from './SceneArt'
 import { drawTutorialHint } from './TutorialArt'
 import { drawUtilityLines } from './UtilityArt'
+import { arcana } from './ArcanaPalette'
 
 export type { ViewMode } from './CameraProjection'
+export type { LightMode } from './ArcanaLight'
 
 interface DrawOptions {
   overlay?: Overlay
@@ -23,181 +27,134 @@ interface DrawOptions {
   vehicles?: readonly Vehicle[]
   congestion?: ReadonlyMap<number, number>
   demolitions?: readonly Demolition[]
+  light?: LightMode
+  roofCutaway?: boolean
   now?: number
 }
 
 interface Camera extends Point { zoom: number }
-interface Texture { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
-interface Pulse extends Point { width: number; height: number; time: number; road?: boolean }
-interface RaisedBuilding { tile: Point; bounds: NonNullable<ReturnType<typeof buildingHitBounds>> }
-interface ServicePreview { site: ServiceSite; map: CityMap; revision: number; day: number; affected: Path2D }
+interface SceneItem {
+  x: number
+  y: number
+  depth: number
+  sprite?: SpriteFrame
+  building?: Building
+  vehicle?: Vehicle
+  alpha?: number
+}
 
-const MIN_ZOOM = 0.55
-const MAX_ZOOM = 2.55
-const MAX_TEXTURE_EDGE = 2560
-const STRUCTURE_PADDING = 5
-const TERRAIN_PADDING = 12
-const CITY_ELEVATION = unprojectPoint(groundProjection('city'), { x: 0, y: -1 })
+const BASE_SCALE = TILE_WIDTH / 2
+const MAX_ZOOM = 3
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
-const noCongestion: ReadonlyMap<number, number> = new Map()
+const emptyCongestion: ReadonlyMap<number, number> = new Map()
+const alphaMasks = new WeakMap<SpriteFrame, Uint8ClampedArray>()
 
-function createTexture(): Texture {
-  const canvas = document.createElement('canvas')
-  return { canvas, ctx: canvas.getContext('2d')! }
-}
-
-function resetTexture(texture: Texture, width: number, height: number, resolution: number, padding = 0) {
-  const scale = Math.min(resolution, Math.floor(MAX_TEXTURE_EDGE / (Math.max(width, height) + padding * 2)))
-  const pixelWidth = (width + padding * 2) * scale
-  const pixelHeight = (height + padding * 2) * scale
-  if (texture.canvas.width !== pixelWidth || texture.canvas.height !== pixelHeight) {
-    texture.canvas.width = pixelWidth
-    texture.canvas.height = pixelHeight
+function contains(sprite: SpriteFrame, localX: number, localY: number) {
+  const x = Math.floor(localX + sprite.anchorX)
+  const y = Math.floor(localY + sprite.anchorY)
+  if (x < 0 || y < 0 || x >= sprite.width || y >= sprite.height) return false
+  let mask = alphaMasks.get(sprite)
+  if (!mask && sprite.image instanceof HTMLCanvasElement) {
+    mask = sprite.image.getContext('2d')!.getImageData(sprite.x, sprite.y, sprite.width, sprite.height).data
+    alphaMasks.set(sprite, mask)
   }
-  texture.ctx.setTransform(scale, 0, 0, scale, padding * scale, padding * scale)
-  texture.ctx.clearRect(-padding, -padding, width + padding * 2, height + padding * 2)
-  return texture.ctx
+  return !mask || mask[(y * sprite.width + x) * 4 + 3] > 170
 }
 
-function buildStamp(state: GameState) {
-  return state.buildings.map(building => {
-    const ready = state.day >= building.readyAt
-    const constructionStage = ready ? 0 : Math.floor(5 * (state.day - building.builtAt) / Math.max(1, building.readyAt - building.builtAt))
-    return [
-      building.id, building.level, building.density, building.width, building.height, building.variant,
-      ready, constructionStage, building.condition > 0.62, building.entrance?.x, building.entrance?.y,
-    ].join(',')
-  }).join(';')
+function spriteDraw(ctx: CanvasRenderingContext2D, sprite: SpriteFrame, x: number, y: number) {
+  ctx.drawImage(sprite.image, sprite.x, sprite.y, sprite.width, sprite.height,
+    Math.round(x) - sprite.anchorX, Math.round(y) - sprite.anchorY, sprite.width, sprite.height)
 }
 
-function paintBuildPulse(ctx: CanvasRenderingContext2D, pulse: Pulse, now: number) {
-  const amount = (now - pulse.time) / 820
-  if (amount < 0 || amount >= 1) return
-  ctx.save()
-  ctx.globalAlpha = (1 - amount) * 0.76
-  ctx.strokeStyle = pulse.road ? CITY_PALETTE.paper : '#dcad69'
-  ctx.lineWidth = pulse.road ? 0.038 : 0.052
-  if (pulse.road) {
-    ctx.beginPath()
-    ctx.arc(pulse.x + 0.5, pulse.y + 0.5, 0.095 + 0.31 * amount, 0, Math.PI * 2)
-    ctx.stroke()
+function actorDraw(p: Pixels, vehicle: Vehicle, x: number, y: number, now: number) {
+  const left = Math.cos(vehicle.angle) - Math.sin(vehicle.angle) > 0 ? -1 : 1
+  const phase = Math.floor(now / 160) % 2
+  if (vehicle.kind === 'truck') {
+    p.rect(x - 4, y - 4, 8, 4, '#503d2e')
+    p.rect(x - 3, y - 6, 6, 4, '#a78151')
+    p.rect(x - 3, y - 1, 2, 2, '#302c29')
+    p.rect(x + 2, y - 1, 2, 2, '#302c29')
+    p.rect(x + left * 5, y - 4, 3, 3, '#806045')
   } else {
-    ctx.beginPath()
-    const grow = amount * 0.27
-    ctx.roundRect(pulse.x - grow, pulse.y - grow, pulse.width + 2 * grow, pulse.height + 2 * grow, 0.14 + grow)
-    ctx.stroke()
-    ctx.globalAlpha *= 0.28
-    ctx.fillStyle = CITY_PALETTE.paper
-    ctx.fill()
+    p.rect(x - 1, y - 5, 3, 4, vehicle.color)
+    p.rect(x, y - 7, 2, 2, '#d8ab7c')
+    p.rect(x - 1 + phase, y - 1, 2, 2, '#453b31')
   }
-  ctx.restore()
 }
 
-/** Canvas renderer keeps static terrain and urban scenery in separate raster caches. */
 export class RenderSystem {
   private readonly ctx: CanvasRenderingContext2D
-  private readonly terrain = createTexture()
-  private readonly scene = createTexture()
-  private readonly structures = createTexture()
-  private readonly tunnels = createTexture()
-  private readonly heatmap = createTexture()
-  private readonly serviceReach = createTexture()
-  private servicePreview?: ServicePreview
-  private mode: ViewMode = 'plan'
-  private textureMode?: ViewMode
-  private raisedBuildings: RaisedBuilding[] = []
-  private camera: Camera = { x: 30, y: 25, zoom: 1 }
+  private readonly ground = new GroundCache()
+  private readonly sprites: ArcanaSprites
+  private readonly heat = pixelCanvas(1, 1)
+  private mode: ViewMode = 'city'
+  private camera: Camera = { x: 0, y: 0, zoom: 1 }
   private target: Camera = { ...this.camera }
-  private overview = false
-  private map?: CityMap
-  private cleanState?: GameState
-  private terrainRevision = -1
-  private urbanRevision = -1
-  private roadsRevision = -1
-  private lastRoadTiles: boolean[] = []
-  private lastBuildings = new Map<number, boolean>()
-  private constructionStamp = ''
-  private examinedDay = -1
-  private pulses: Pulse[] = []
-  private heatMode: Overlay = 'none'
-  private heatRevision = -1
-  private heatIncidentRevision = -1
-  private heatDay = -1
-  private heatStamp = 0
-  private trafficLines?: ReturnType<typeof trafficFlowPaths>
-  private trafficStamp = 0
   private cssWidth = 1
   private cssHeight = 1
-  private baseScale = 27
   private dpr = 1
+  private overview = false
+  private map?: CityMap
+  private lastFrame?: { state: GameState; stamp: string; preview?: RenderPreview; guide?: TutorialHint; selected?: Point; origin?: Point }
   private lastTime = 0
-  private lastTool?: Tool
-  private lastPreview?: RenderPreview
-  private lastLineOrigin?: Point
-  private lastTutorialHint?: TutorialHint
-  private lastSelected?: Point
-  private lastOverlay?: Overlay
-  private drewEffects = false
+  private startedAt?: number
+  private frameOrigin: Point = { x: 0, y: 0 }
+  private scene: SceneItem[] = []
+  private indexedState?: GameState
+  private buildingRevision = -1
+  private buildingsByChunk = new Map<number, Building[]>()
+  private heatStamp = ''
+  private traffic?: ReturnType<typeof trafficFlowPaths>
+  private trafficStamp = -1
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    const ctx = canvas.getContext('2d', { alpha: false })
-    if (!ctx) throw new Error('Canvas 2D を初期化できませんでした。')
-    this.ctx = ctx
+  constructor(private readonly canvas: HTMLCanvasElement, sprites = new ArcanaSprites()) {
+    const context = canvas.getContext('2d', { alpha: false })
+    if (!context) throw new Error('Canvas 2D を初期化できませんでした。')
+    this.ctx = context
+    this.sprites = sprites
   }
 
-  get zoomPercent() {
-    return Math.round(this.target.zoom * 100)
-  }
+  get zoomPercent() { return Math.max(1, Math.round(this.target.zoom * 100)) }
 
   getCamera() {
-    const { x, y, zoom } = this.camera
-    const scale = this.baseScale * zoom
+    const scale = BASE_SCALE * this.camera.zoom
     const corners = viewCorners(groundProjection(this.mode), this.camera, this.cssWidth / (2 * scale), this.cssHeight / (2 * scale))
-    const xs = corners.map(point => point.x)
-    const ys = corners.map(point => point.y)
-    return { x, y, zoom, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys), corners, mode: this.mode }
+    return { ...this.camera, corners, mode: this.mode }
   }
 
   setViewMode(mode: ViewMode) {
-    if (mode === this.mode) return
+    if (this.mode === mode) return
     this.mode = mode
     if (this.overview) this.showOverview()
-    else this.constrainCamera()
+    else this.constrain()
   }
 
   resetCamera(state?: GameState) {
-    const map = state?.map ?? this.map
-    this.map = map
-    this.overview = false
+    this.map = state?.map ?? this.map
     this.resize()
-    this.target = { ...(map?.center ?? { x: 30, y: 25 }), zoom: this.startingZoom() }
-    this.constrainCamera()
+    this.overview = false
+    this.target = { ...(this.map?.center ?? { x: 30, y: 50 }), zoom: this.startingZoom() }
+    this.constrain()
     this.camera = { ...this.target }
-    this.lastTool = undefined
+    this.lastFrame = undefined
   }
 
   private startingZoom() {
-    const map = this.map
-    if (map?.layout === 'diorama') {
-      const scale = fitScale(groundProjection(this.mode), 20, 20, this.cssWidth * 0.84, this.cssHeight * 0.81)
-      return clamp(scale / this.baseScale, 0.55, MAX_ZOOM)
-    }
-    return map?.purchasedParcels && map.playable.width <= 16 ? 1.8 : 1
+    const p = groundProjection(this.mode)
+    return clamp(fitScale(p, 19, 19, this.cssWidth * .87, this.cssHeight * .70) / BASE_SCALE, .43, 1.12)
   }
 
   private overviewZoom() {
-    const map = this.map
-    if (!map) return MIN_ZOOM
-    const compact = this.cssWidth <= 680
-    const scale = fitScale(groundProjection(this.mode), map.width + 4, map.height + 4,
-      this.cssWidth * 0.88, this.cssHeight * (compact ? 0.66 : 0.82))
-    return Math.min(scale / this.baseScale, MAX_ZOOM)
+    if (!this.map) return .2
+    const p = groundProjection(this.mode)
+    return fitScale(p, this.map.width + 6, this.map.height + 6, this.cssWidth * .93,
+      this.cssHeight * (this.cssWidth <= 680 ? .64 : .82)) / BASE_SCALE
   }
 
   showOverview() {
     if (!this.map) return
     this.overview = true
-    this.target = { x: this.map.width / 2, y: this.map.height / 2, zoom: this.overviewZoom() }
+    this.target = { x: this.map.width / 2, y: this.map.height / 2, zoom: Math.min(MAX_ZOOM, this.overviewZoom()) }
   }
 
   focus(point: Point, resetZoom = false) {
@@ -206,45 +163,58 @@ export class RenderSystem {
 
   focusGuide({ x, y, width, height }: Bounds, panelBottom: number) {
     const compact = this.cssWidth <= 680
-    const bottom = compact ? this.cssHeight - 138 : this.cssHeight * .77
-    const top = compact ? Math.min(panelBottom + 12, bottom - 48) : this.cssHeight * .23
+    const bottom = compact ? this.cssHeight - 136 : this.cssHeight * .80
+    const top = compact ? Math.min(panelBottom + 10, bottom - 48) : this.cssHeight * .20
     const projection = groundProjection(this.mode)
-    const scaleLimit = fitScale(projection, width + 1, height + 1, this.cssWidth * (compact ? .88 : .52), bottom - top)
-    const zoom = clamp(Math.min(Math.max(this.startingZoom(), 1), scaleLimit / this.baseScale),
-      Math.min(MIN_ZOOM, this.overviewZoom()), MAX_ZOOM)
-    const offset = unprojectPoint(projection, { x: 0, y: ((top + bottom - this.cssHeight) / 2) / (this.baseScale * zoom) })
+    const limit = fitScale(projection, width + 2, height + 2, this.cssWidth * (compact ? .86 : .57), bottom - top) / BASE_SCALE
+    const zoom = clamp(Math.min(Math.max(this.startingZoom(), .92), limit), this.minZoom(), MAX_ZOOM)
+    const offset = unprojectPoint(projection, { x: 0, y: (top + bottom - this.cssHeight) / (2 * BASE_SCALE * zoom) })
     this.setCamera({ x: x + width / 2 - offset.x, y: y + height / 2 - offset.y }, zoom)
   }
 
+  private minZoom() { return Math.max(.006, Math.min(.24, this.overviewZoom())) }
+
   setCamera(point: Point, zoom = this.target.zoom) {
     this.overview = false
-    this.target = { ...point, zoom: clamp(zoom, Math.min(MIN_ZOOM, this.overviewZoom()), MAX_ZOOM) }
-    this.constrainCamera()
+    this.target = { ...point, zoom: clamp(zoom, this.minZoom(), MAX_ZOOM) }
+    this.constrain()
+  }
+
+  private constrain() {
+    if (!this.map) return
+    const pad = this.mode === 'city' ? 3 : 1
+    this.target.x = clamp(this.target.x, -pad, this.map.width + pad)
+    this.target.y = clamp(this.target.y, -pad, this.map.height + pad)
   }
 
   pan(dx: number, dy: number) {
     this.overview = false
-    const scale = this.baseScale * this.camera.zoom
+    const scale = BASE_SCALE * this.camera.zoom
     const offset = unprojectPoint(groundProjection(this.mode), { x: dx / scale, y: dy / scale })
-    this.target.x -= offset.x
-    this.target.y -= offset.y
-    this.constrainCamera()
+    this.target.x = this.camera.x - offset.x
+    this.target.y = this.camera.y - offset.y
+    this.constrain()
+    this.camera.x = this.target.x
+    this.camera.y = this.target.y
   }
 
   zoomBy(factor: number, clientX?: number, clientY?: number) {
-    const zoom = clamp(this.target.zoom * factor, Math.min(MIN_ZOOM, this.overviewZoom()), MAX_ZOOM)
-    if (clientX === undefined || clientY === undefined) {
-      this.setCamera(this.target, zoom)
-      return
-    }
-    const anchor = this.viewportPoint(clientX, clientY)
-    const delta = (1 / this.target.zoom - 1 / zoom) / this.baseScale
-    const offset = unprojectPoint(groundProjection(this.mode), { x: anchor.x * delta, y: anchor.y * delta })
-    this.setCamera({ x: this.target.x + offset.x, y: this.target.y + offset.y }, zoom)
+    const zoom = clamp(this.target.zoom * factor, this.minZoom(), MAX_ZOOM)
+    if (clientX === undefined || clientY === undefined) return this.setCamera(this.target, zoom)
+    const rect = this.canvas.getBoundingClientRect()
+    const offset = unprojectPoint(groundProjection(this.mode), {
+      x: clientX - rect.left - this.cssWidth / 2, y: clientY - rect.top - this.cssHeight / 2,
+    })
+    const delta = (1 / this.camera.zoom - 1 / zoom) / BASE_SCALE
+    this.setCamera({ x: this.camera.x + offset.x * delta, y: this.camera.y + offset.y * delta }, zoom)
   }
 
   screenToTile(clientX: number, clientY: number): Point | undefined {
-    const point = this.groundPoint(clientX, clientY)
+    const rect = this.canvas.getBoundingClientRect()
+    const scale = BASE_SCALE * this.camera.zoom
+    const point = unprojectPoint(groundProjection(this.mode), {
+      x: (clientX - rect.left - this.frameOrigin.x) / scale, y: (clientY - rect.top - this.frameOrigin.y) / scale,
+    })
     const x = Math.floor(point.x)
     const y = Math.floor(point.y)
     if (!this.map || x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return
@@ -253,274 +223,381 @@ export class RenderSystem {
 
   screenToBuilding(clientX: number, clientY: number): Point | undefined {
     if (this.mode !== 'city') return
-    const point = this.groundPoint(clientX, clientY)
-    for (let i = this.raisedBuildings.length - 1; i >= 0; i -= 1) {
-      const { tile, bounds } = this.raisedBuildings[i]
-      if (hitsRaisedFootprint(point, CITY_ELEVATION, bounds, bounds.elevation)) return tile
-    }
-  }
-
-  private viewportPoint(clientX: number, clientY: number): Point {
     const rect = this.canvas.getBoundingClientRect()
-    return { x: clientX - rect.left - this.cssWidth / 2, y: clientY - rect.top - this.cssHeight / 2 }
-  }
-
-  private groundPoint(clientX: number, clientY: number): Point {
-    const point = this.viewportPoint(clientX, clientY)
-    const scale = this.baseScale * this.camera.zoom
-    const offset = unprojectPoint(groundProjection(this.mode), { x: point.x / scale, y: point.y / scale })
-    return { x: this.camera.x + offset.x, y: this.camera.y + offset.y }
-  }
-
-  private constrainCamera() {
-    if (!this.map) return
-    const scale = this.baseScale * this.target.zoom
-    const corners = viewCorners(groundProjection(this.mode), { x: 0, y: 0 }, this.cssWidth / (2 * scale), this.cssHeight / (2 * scale))
-    const margin = this.mode === 'city' ? 8 : 4
-    const limitX = clamp(Math.max(...corners.map(point => point.x)) - margin, 0, this.map.width / 2)
-    const limitY = clamp(Math.max(...corners.map(point => point.y)) - margin, 0, this.map.height / 2)
-    this.target.x = clamp(this.target.x, limitX, this.map.width - limitX)
-    this.target.y = clamp(this.target.y, limitY, this.map.height - limitY)
+    const artScale = BASE_SCALE * this.camera.zoom / ART_CELL
+    const x = (clientX - rect.left - this.frameOrigin.x) / artScale
+    const y = (clientY - rect.top - this.frameOrigin.y) / artScale
+    for (let index = this.scene.length - 1; index >= 0; index--) {
+      const item = this.scene[index]
+      if (item.building && item.sprite && contains(item.sprite, x - item.x, y - item.y)) {
+        return { x: item.building.x, y: item.building.y }
+      }
+    }
   }
 
   private resize() {
     const width = this.canvas.clientWidth
     const height = this.canvas.clientHeight
-    const dpr = Math.min(1.85, window.devicePixelRatio || 1)
-    if (!width || !height) return false
-    if (width === this.cssWidth && height === this.cssHeight && dpr === this.dpr) return false
+    const dpr = Math.min(1.8, window.devicePixelRatio || 1)
+    if (!width || !height || (width === this.cssWidth && height === this.cssHeight && dpr === this.dpr)) return false
     this.cssWidth = width
     this.cssHeight = height
     this.dpr = dpr
-    this.baseScale = clamp(Math.min(width / 49, height / 31), 18, 30)
     this.canvas.width = Math.round(width * dpr)
     this.canvas.height = Math.round(height * dpr)
     if (this.overview) this.showOverview()
-    else this.constrainCamera()
     return true
   }
 
-  private stepCamera(delta: number) {
+  private easeCamera(time: number) {
+    const ease = 1 - Math.exp(-Math.min(70, Math.max(1, time - this.lastTime)) * .018)
+    this.lastTime = time
     let moving = false
-    const ease = 1 - Math.exp(-Math.max(0.005, delta) * 19)
     for (const axis of ['x', 'y'] as const) {
-      const difference = this.target[axis] - this.camera[axis]
-      if (!difference) continue
-      moving = true
-      this.camera[axis] += Math.abs(difference) < 0.001 ? difference : difference * ease
+      const delta = this.target[axis] - this.camera[axis]
+      if (delta) moving = true
+      this.camera[axis] += Math.abs(delta) < .0005 ? delta : delta * ease
     }
-    const distance = 1 / this.target.zoom - 1 / this.camera.zoom
-    if (distance) {
-      moving = true
-      this.camera.zoom = Math.abs(distance) < 0.00001 ? this.target.zoom : 1 / (1 / this.camera.zoom + distance * ease)
-    }
+    const inverse = 1 / this.camera.zoom
+    const difference = 1 / this.target.zoom - inverse
+    if (Math.abs(difference) > .000001) moving = true
+    this.camera.zoom = Math.abs(difference) < .00001 ? this.target.zoom : 1 / (inverse + difference * ease)
     return moving
   }
 
-  private updateTextures(state: GameState, now: number) {
-    const replaced = state !== this.cleanState
-    const { map } = state
-    let refreshed = false
-    if (replaced || state.terrainRevision !== this.terrainRevision) {
-      const margin = map.layout === 'diorama' ? 0 : TERRAIN_PADDING
-      const ctx = resetTexture(this.terrain, map.width, map.height, 26, margin)
-      drawTerrain(ctx, map, state.seed, margin)
-      this.terrainRevision = state.terrainRevision
-      refreshed = true
+  private visibleBounds(map: CityMap, margin: number): Bounds {
+    const scale = BASE_SCALE * this.camera.zoom
+    const corners = viewCorners(groundProjection(this.mode), this.camera, this.cssWidth / (2 * scale), this.cssHeight / (2 * scale))
+    const xs = corners.map(p => p.x)
+    const ys = corners.map(p => p.y)
+    const x = clamp(Math.floor(Math.min(...xs) - margin), 0, map.width - 1)
+    const y = clamp(Math.floor(Math.min(...ys) - margin), 0, map.height - 1)
+    return {
+      x, y, width: clamp(Math.ceil(Math.max(...xs) + margin), x + 1, map.width) - x,
+      height: clamp(Math.ceil(Math.max(...ys) + margin), y + 1, map.height) - y,
     }
-
-    const roadsChanged = replaced || this.roadsRevision !== state.roadRevision
-    if (roadsChanged) {
-      const currentRoadTiles = map.tiles.map(tile => Boolean(tile.road))
-      if (!replaced) {
-        for (let index = 0; index < currentRoadTiles.length; index += 1) {
-          if (currentRoadTiles[index] && !this.lastRoadTiles[index]) {
-            this.pulses.push({ x: index % map.width, y: Math.floor(index / map.width), width: 1, height: 1, time: now, road: true })
-          }
-        }
-      }
-      this.lastRoadTiles = currentRoadTiles
-      const ctx = resetTexture(this.tunnels, map.width, map.height, 20)
-      drawTunnels(ctx, map)
-      this.trafficLines = undefined
-      this.roadsRevision = state.roadRevision
-    }
-
-    const stateChanged = replaced || state.revision !== this.urbanRevision
-    const dateChanged = state.day !== this.examinedDay
-    const modeChanged = this.textureMode !== this.mode
-    if (!stateChanged && !dateChanged && !roadsChanged && !refreshed && !modeChanged) return refreshed
-
-    const stamp = buildStamp(state)
-    const sceneChanged = roadsChanged || stateChanged || refreshed || modeChanged
-    const elevation = this.mode === 'city' ? CITY_ELEVATION : undefined
-    if (sceneChanged) {
-      const ctx = resetTexture(this.scene, map.width, map.height, 32)
-      drawZones(ctx, map)
-      if (!elevation) drawFlora(ctx, map, state.seed)
-      drawRoads(ctx, map)
-    }
-    if (sceneChanged || stamp !== this.constructionStamp) {
-      const ctx = resetTexture(this.structures, map.width, map.height, 34, STRUCTURE_PADDING)
-      if (elevation) drawFlora(ctx, map, state.seed, elevation)
-      const projection = groundProjection(this.mode)
-      const buildings = state.buildings.map(building => ({ building, depth: footprintDepth(projection, building) }))
-      buildings.sort((a, b) => a.depth - b.depth || a.building.id - b.building.id)
-      const previous = this.lastBuildings
-      const current = new Map<number, boolean>()
-      const raised: RaisedBuilding[] = []
-      for (const { building } of buildings) {
-        const ready = building.readyAt <= state.day
-        current.set(building.id, ready)
-        if (!replaced && (!previous.has(building.id) || previous.get(building.id) !== ready)) {
-          this.pulses.push({ x: building.x, y: building.y, width: building.width, height: building.height, time: now })
-        }
-        drawBuilding(ctx, building, { day: state.day, time: now / 1000, elevation })
-        const bounds = elevation ? buildingHitBounds(building, state.day) : undefined
-        if (bounds) raised.push({ tile: { x: building.x, y: building.y }, bounds })
-      }
-      this.raisedBuildings = raised
-      this.lastBuildings = current
-      this.constructionStamp = stamp
-      refreshed = true
-    }
-    if (replaced) {
-      this.pulses = []
-      this.heatMode = 'none'
-      this.heatRevision = -1
-    }
-    this.examinedDay = state.day
-    this.urbanRevision = state.revision
-    this.textureMode = this.mode
-    this.cleanState = state
-    return refreshed
   }
 
-  private updateHeatmap(state: GameState, overlay: Overlay, options: DrawOptions, now: number) {
-    if (overlay === 'none' || overlay === 'traffic') return false
-    const incident = overlay === 'health' || overlay === 'crime'
-    const incidentRevision = incident ? state.incidents?.revision ?? -1 : -1
-    const daily = incident || (state.map.layout === 'diorama' && ['water', 'power', 'pollution'].includes(overlay))
-    const day = daily ? state.day : Math.floor(state.day / 7)
-    if (this.heatMode === overlay && this.heatRevision === state.revision && this.heatDay === day && this.heatIncidentRevision === incidentRevision &&
-        (overlay !== 'pollution' || now - this.heatStamp < 1600)) return false
-    const { map } = state
-    const ctx = resetTexture(this.heatmap, map.width, map.height, 1)
-    paintCoverageOverlay(ctx, state, overlay, options.congestion)
-    this.heatMode = overlay
-    this.heatRevision = state.revision
-    this.heatIncidentRevision = incidentRevision
-    this.heatDay = day
-    this.heatStamp = now
-    return true
+  private indexBuildings(state: GameState) {
+    if (this.indexedState === state && this.buildingRevision === state.revision) return
+    this.indexedState = state
+    this.buildingRevision = state.revision
+    this.buildingsByChunk.clear()
+    const across = Math.ceil(state.map.width / CHUNK_SIZE)
+    for (const building of state.buildings) {
+      const id = Math.floor(building.y / CHUNK_SIZE) * across + Math.floor(building.x / CHUNK_SIZE)
+      const items = this.buildingsByChunk.get(id)
+      if (items) items.push(building)
+      else this.buildingsByChunk.set(id, [building])
+    }
   }
 
-  private updateServicePreview(state: GameState, preview?: RenderPreview) {
+  private artPoint(point: Point) {
+    return { x: (point.x - point.y) * ART_CELL, y: (point.x + point.y) * ART_CELL / 2 }
+  }
+
+  private structureItems(state: GameState, view: Bounds, cutaway: boolean): SceneItem[] {
+    this.indexBuildings(state)
+    const across = Math.ceil(state.map.width / CHUNK_SIZE)
+    const entries: SceneItem[] = []
+    const projection = groundProjection('city')
+    for (let y = Math.floor(view.y / CHUNK_SIZE); y * CHUNK_SIZE < view.y + view.height; y++) {
+      for (let x = Math.floor(view.x / CHUNK_SIZE); x * CHUNK_SIZE < view.x + view.width; x++) {
+        for (const building of this.buildingsByChunk.get(y * across + x) ?? []) {
+          if (building.x + building.width < view.x || building.y + building.height < view.y ||
+            building.x > view.x + view.width || building.y > view.y + view.height) continue
+          const point = this.artPoint(building)
+          entries.push({ ...point, building, sprite: this.sprites.building(building, state.day),
+            alpha: cutaway ? .22 : 1, depth: footprintDepth(projection, building) })
+        }
+      }
+    }
+    return entries
+  }
+
+  private worldTransform(p: Projection, scale: number) {
+    const { dpr, frameOrigin: origin } = this
+    this.ctx.setTransform(p.a * scale * dpr, p.b * scale * dpr, p.c * scale * dpr, p.d * scale * dpr, origin.x * dpr, origin.y * dpr)
+  }
+
+  private screenTransform() { this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0) }
+
+  private artTransform(scale: number) {
+    const { dpr, frameOrigin: origin } = this
+    const factor = scale * dpr / ART_CELL
+    this.ctx.setTransform(factor, 0, 0, factor, origin.x * dpr, origin.y * dpr)
+  }
+
+  private inFrame(x: number, y: number, artScale: number, pad = 0) {
+    const sx = this.frameOrigin.x + x * artScale
+    const sy = this.frameOrigin.y + y * artScale
+    return sx >= -pad && sy >= -pad && sx <= this.cssWidth + pad && sy <= this.cssHeight + pad
+  }
+
+  private stampHeat(state: GameState, overlay: Exclude<Overlay, 'none' | 'traffic'>, area: Bounds, congestion?: ReadonlyMap<number, number>) {
+    const key = [overlay, state.revision, state.day, area.x, area.y, area.width, area.height].join(':')
+    if (this.heatStamp !== key) {
+      this.heatStamp = key
+      this.heat.canvas.width = area.width
+      this.heat.canvas.height = area.height
+      paintCoverageOverlay(this.heat.ctx, state, overlay, congestion, area)
+    }
+    this.ctx.imageSmoothingEnabled = false
+    this.ctx.drawImage(this.heat.canvas, area.x, area.y, area.width, area.height)
+  }
+
+  private drawGrid(map: CityMap, area: Bounds, near: boolean) {
+    if (!near) return
+    const { ctx } = this
+    const x = area.x
+    const y = area.y
+    const right = Math.min(map.width, x + area.width)
+    const bottom = Math.min(map.height, y + area.height)
+    ctx.beginPath()
+    for (let col = x; col <= right; col++) { ctx.moveTo(col, y); ctx.lineTo(col, bottom) }
+    for (let row = y; row <= bottom; row++) { ctx.moveTo(x, row); ctx.lineTo(right, row) }
+    ctx.strokeStyle = '#eee3ae60'
+    ctx.lineWidth = .022
+    ctx.stroke()
+  }
+
+  private servicePreview(state: GameState, preview?: RenderPreview) {
     const site = previewServiceSite(preview)
-    const current = this.servicePreview
-    if (!site) {
-      this.servicePreview = undefined
-      return current !== undefined
+    if (!site) return
+    const read = createIncidentCoverageReader(state, site.facility, site.origin)
+    this.ctx.fillStyle = site.facility === 'hospital' ? '#e38d7470' : '#987eac70'
+    const range = site.facility === 'hospital' ? 18 : 16
+    for (let y = Math.max(0, site.origin.y - range); y < Math.min(state.map.height, site.origin.y + range + 1); y++) {
+      for (let x = Math.max(0, site.origin.x - range); x < Math.min(state.map.width, site.origin.x + range + 1); x++) {
+        if (read({ x, y }) > 0) this.ctx.fillRect(x + .08, y + .08, .84, .84)
+      }
     }
-    const { map, revision, day } = state
-    if (current && current.map === map && current.revision === revision && current.day === day
-      && current.site.facility === site.facility && current.site.origin.x === site.origin.x && current.site.origin.y === site.origin.y) return false
-    const ctx = resetTexture(this.serviceReach, map.width, map.height, 1)
-    const affected = paintIncidentReach(ctx, state, site)
-    this.servicePreview = { site, map, revision, day, affected }
-    return true
+  }
+
+  private ghost(state: GameState, preview: RenderPreview) {
+    if (!preview.points.length || !preview.construction) return
+    const origin = preview.points[0]
+    const kind = preview.building?.kind ?? preview.facility ?? preview.zone
+    if (!kind) return
+    const building = preview.building ?? {
+      ...origin, kind, density: 'low', level: 1, variant: (origin.x + origin.y) % 6,
+      width: Math.max(...preview.points.map(p => p.x)) - origin.x + 1,
+      height: Math.max(...preview.points.map(p => p.y)) - origin.y + 1,
+      occupants: 0, capacity: 0, condition: 1, builtAt: state.day, readyAt: state.day,
+    }
+    const position = this.artPoint(building)
+    this.ctx.globalAlpha = .58
+    this.ctx.filter = preview.valid ? 'sepia(.28) hue-rotate(68deg)' : 'sepia(.7) saturate(2) hue-rotate(324deg)'
+    spriteDraw(this.ctx, this.sprites.building(building, Math.max(state.day, building.readyAt)), position.x, position.y)
+    this.ctx.filter = 'none'
+    this.ctx.globalAlpha = 1
   }
 
   draw(state: GameState, options: DrawOptions = {}) {
     const now = options.now ?? performance.now()
-    const delta = clamp((now - this.lastTime) / 1000, 0, 0.09)
-    this.lastTime = now
-    if (this.map !== state.map) this.resetCamera(state)
+    this.startedAt ??= now
     const resized = this.resize()
-    const moved = this.stepCamera(delta)
-    const texturesUpdated = this.updateTextures(state, now)
-    const { ctx } = this
-    const { map } = state
+    if (state.map !== this.map) this.resetCamera(state)
+    const moving = this.easeCamera(now)
     const overlay = options.overlay ?? 'none'
     const tool = options.tool ?? 'select'
-    const heatUpdated = this.updateHeatmap(state, overlay, options, now)
-    const reachUpdated = this.updateServicePreview(state, options.preview)
-    this.pulses = this.pulses.filter(pulse => now - pulse.time < 820)
-    const hasEffects = !!(this.pulses.length || options.demolitions?.length || options.vehicles?.length || overlay === 'traffic')
-    const changed = this.lastTool !== tool || this.lastPreview !== options.preview || this.lastSelected !== options.selected ||
-      this.lastOverlay !== overlay || this.lastTutorialHint !== options.tutorialHint || this.lastLineOrigin !== options.lineOrigin
-    if (!resized && !moved && !texturesUpdated && !heatUpdated && !reachUpdated && !changed && !hasEffects && !this.drewEffects) return
-    this.lastTool = tool
-    this.lastPreview = options.preview
-    this.lastLineOrigin = options.lineOrigin
-    this.lastTutorialHint = options.tutorialHint
-    this.lastSelected = options.selected
-    this.lastOverlay = overlay
-    this.drewEffects = hasEffects
-
-    const { x, y, zoom } = this.camera
-    const projection = groundProjection(this.mode)
-    const scale = this.baseScale * zoom
-    const center = projectPoint(projection, this.camera)
-    const offsetX = this.cssWidth / 2 - center.x * scale
-    const offsetY = this.cssHeight / 2 - center.y * scale
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    const diorama = map.layout === 'diorama'
-    ctx.fillStyle = diorama ? TABLE_COLOR : SEA_COLOR
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    const pixelsPerTile = scale * this.dpr
-    ctx.setTransform(
-      projection.a * pixelsPerTile, projection.b * pixelsPerTile,
-      projection.c * pixelsPerTile, projection.d * pixelsPerTile,
-      offsetX * this.dpr, offsetY * this.dpr,
-    )
-    ctx.imageSmoothingEnabled = true
-    if (diorama) drawMapTray(ctx, map, this.mode === 'city'
-      ? { x: -CITY_ELEVATION.x, y: -CITY_ELEVATION.y } : { x: 0.2, y: 0.5 })
-    const margin = diorama ? 0 : TERRAIN_PADDING
-    ctx.drawImage(this.terrain.canvas, -margin, -margin, map.width + margin * 2, map.height + margin * 2)
-    if (overlay !== 'none' && overlay !== 'traffic' && overlay !== 'density') {
-      ctx.drawImage(this.heatmap.canvas, 0, 0, map.width, map.height)
+    const scale = BASE_SCALE * this.camera.zoom
+    const view = this.visibleBounds(state.map, 6)
+    const chunksNeeded = Math.ceil((view.width + CHUNK_SIZE - 1) / CHUNK_SIZE) * Math.ceil((view.height + CHUNK_SIZE - 1) / CHUNK_SIZE)
+    const detailed = this.mode === 'city' && scale >= 9 && chunksNeeded <= 32
+    const timeSlice = Math.floor(now / (detailed ? 87 : 300))
+    const stamp = [state.revision, state.day, state.roadRevision, state.incidents?.revision, this.camera.x, this.camera.y, this.camera.zoom,
+      this.mode, overlay, tool, timeSlice, options.light, options.roofCutaway, detailed].join(':')
+    const previous = this.lastFrame
+    if (!resized && !moving && previous?.state === state && previous.stamp === stamp && previous.preview === options.preview &&
+      previous.guide === options.tutorialHint && previous.origin === options.lineOrigin && previous.selected === options.selected) return
+    if (previous?.state !== state) {
+      this.heatStamp = ''
+      this.traffic = undefined
     }
-    if (this.servicePreview) ctx.drawImage(this.serviceReach.canvas, 0, 0, map.width, map.height)
-    ctx.drawImage(this.scene.canvas, 0, 0, map.width, map.height)
-    drawPlayableBounds(ctx, map, tool !== 'select' && tool !== 'transit' && tool !== 'terrain', tool === 'terrain', scale)
+    this.lastFrame = { state, stamp, preview: options.preview, guide: options.tutorialHint, origin: options.lineOrigin, selected: options.selected }
+    this.ground.prepare(state)
 
-    if (overlay === 'traffic') {
-      ctx.drawImage(this.tunnels.canvas, 0, 0, map.width, map.height)
-      if (!this.trafficLines || now - this.trafficStamp > 240) {
-        this.trafficLines = trafficFlowPaths(map, options.congestion ?? noCongestion)
-        this.trafficStamp = now
+    const { ctx } = this
+    const p = groundProjection(this.mode)
+    const center = projectPoint(p, this.camera)
+    this.frameOrigin = {
+      x: Math.round((this.cssWidth / 2 - center.x * scale) * this.dpr) / this.dpr,
+      y: Math.round((this.cssHeight / 2 - center.y * scale) * this.dpr) / this.dpr,
+    }
+    const unit = scale / ART_CELL
+    const ambient = ambientAt(options.light ?? 'auto', now - this.startedAt)
+    this.screenTransform()
+    ctx.imageSmoothingEnabled = false
+    ctx.fillStyle = '#2b3c3a'
+    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight)
+    this.worldTransform(p, scale)
+    ctx.fillStyle = '#172a2b'
+    ctx.fillRect(.65, .85, state.map.width, state.map.height)
+    ctx.strokeStyle = '#9c8866'
+    ctx.lineWidth = .18
+    ctx.strokeRect(0, 0, state.map.width, state.map.height)
+    this.scene = []
+
+    const chunks = detailed ? this.ground.chunks(state, view) : []
+    if (detailed) {
+      this.artTransform(scale)
+      const pixel = new Pixels(ctx)
+      for (const { ground } of chunks) ctx.drawImage(ground.canvas, ground.x, ground.y)
+      const tick = Math.floor(now / 170)
+      for (const { ground } of chunks) {
+        for (const water of ground.water) {
+          const point = this.artPoint({ x: water.x + .5, y: water.y + .5 })
+          if (!this.inFrame(point.x, point.y, unit, 12)) continue
+          const slide = (tick + water.x * 5 + water.y * 3) % 13
+          if (slide < 9) pixel.rect(point.x - 5 + slide, point.y + slide * .32, 3 + slide % 3, 1, '#8ec1b86e')
+        }
       }
-      drawTrafficFlow(ctx, this.trafficLines)
+    } else {
+      ctx.drawImage(this.ground.overviewTexture(state), 0, 0)
     }
-    if (tool === 'road' && overlay !== 'traffic') ctx.drawImage(this.tunnels.canvas, 0, 0, map.width, map.height)
-    drawLandmarkLabels(ctx, map, zoom, scale)
 
-    const halfWidth = this.cssWidth / (2 * scale) + 1
-    const halfHeight = this.cssHeight / (2 * scale) + 1
-    for (const vehicle of options.vehicles ?? []) {
-      const position = projectPoint(projection, { x: vehicle.x - x, y: vehicle.y - y })
-      if (Math.abs(position.x) <= halfWidth && Math.abs(position.y) <= halfHeight) drawVehicle(ctx, vehicle)
+    this.worldTransform(p, scale)
+    if (detailed) drawZones(ctx, state.map, view)
+    if (overlay !== 'none' && overlay !== 'traffic') {
+      const x = Math.floor(view.x / 12) * 12
+      const y = Math.floor(view.y / 12) * 12
+      const bounds = detailed ? {
+        x, y, width: Math.min(state.map.width, Math.ceil((view.x + view.width) / 12) * 12) - x,
+        height: Math.min(state.map.height, Math.ceil((view.y + view.height) / 12) * 12) - y,
+      } : { x: 0, y: 0, width: state.map.width, height: state.map.height }
+      this.stampHeat(state, overlay, bounds, options.congestion)
     }
-    if (this.servicePreview) {
-      const { affected, site } = this.servicePreview
-      drawIncidentReach(ctx, affected, site.facility)
+    if (detailed) {
+      this.servicePreview(state, options.preview)
+      this.artTransform(scale)
+      for (const { road } of chunks) {
+        ctx.drawImage(road.canvas, road.x, road.y)
+        if (tool === 'road' || overlay === 'traffic') {
+          ctx.strokeStyle = '#a789b2aa'
+          ctx.lineWidth = 2.1
+          ctx.setLineDash([3, 2])
+          ctx.stroke(road.tunnels)
+          ctx.setLineDash([])
+        }
+      }
     }
-    ctx.drawImage(this.structures.canvas, -STRUCTURE_PADDING, -STRUCTURE_PADDING,
-      map.width + STRUCTURE_PADDING * 2, map.height + STRUCTURE_PADDING * 2)
-    if (diorama) {
-      drawUtilityLines(ctx, state, 'powerLine', tool === 'power' || overlay === 'power')
+    this.worldTransform(p, scale)
+    if (overlay === 'traffic') {
+      if (!this.traffic || now - this.trafficStamp > 350) {
+        this.trafficStamp = now
+        this.traffic = trafficFlowPaths(state.map, options.congestion ?? emptyCongestion, state.roadRevision)
+      }
+      drawTrafficFlow(ctx, this.traffic)
+    }
+    if (tool === 'zone' || tool === 'bulldoze') this.drawGrid(state.map, view, detailed || scale > 12)
+
+    if (detailed) {
+      this.artTransform(scale)
+      this.scene = this.structureItems(state, view, !!options.roofCutaway)
+      for (const { ground } of chunks) {
+        for (const site of ground.scenery) {
+          const tile = tileAt(state.map, site)
+          if (tile?.road || tile?.building !== undefined || tile?.zone) continue
+          const pos = this.artPoint({ x: site.x + .5, y: site.y + .5 })
+          if (!this.inFrame(pos.x, pos.y, unit, 48)) continue
+          const sway = site.kind === 'rock' || site.kind === 'ore' ? 0 : Math.round(Math.sin(now / 750 + site.sway * 72))
+          this.scene.push({ x: pos.x + sway, y: pos.y, depth: (site.x + site.y + 1) / 2,
+            sprite: this.sprites.scenery(site.kind, site.variant) })
+        }
+      }
+      for (const vehicle of options.vehicles ?? []) {
+        const pos = this.artPoint(vehicle)
+        if (this.inFrame(pos.x, pos.y, unit, 14)) this.scene.push({ ...pos, depth: (vehicle.x + vehicle.y) / 2, vehicle })
+      }
+      this.scene.sort((a, b) => a.depth - b.depth || b.x - a.x)
+      const pixel = new Pixels(ctx)
+      for (const item of this.scene) {
+        const { x, y, sprite } = item
+        ctx.globalAlpha = item.alpha ?? 1
+        if (sprite) {
+          spriteDraw(ctx, sprite, x, y)
+          if (unit >= .65) for (const motion of sprite.motions) animateDetail(pixel, motion, x + motion.x - sprite.anchorX, y + motion.y - sprite.anchorY, now)
+        } else if (item.vehicle) actorDraw(pixel, item.vehicle, x, y, now)
+      }
+      ctx.globalAlpha = 1
+    }
+
+    this.screenTransform()
+    tintScene(ctx, this.cssWidth, this.cssHeight, ambient)
+    if (detailed && ambient.glow > .04) {
+      this.artTransform(scale)
+      const pixel = new Pixels(ctx)
+      const covered = (item: SceneItem, index: number, x: number, y: number) => {
+        for (let other = index + 1; other < this.scene.length; other++) {
+          const above = this.scene[other]
+          if (above.depth - item.depth > 7) break
+          if (above.sprite && (above.alpha ?? 1) > .5 && Math.abs(above.x - x) < 100 && contains(above.sprite, x - above.x, y - above.y)) return true
+        }
+        return false
+      }
+      for (const { road } of chunks) {
+        for (const lamp of road.lights) {
+          if (this.inFrame(lamp.x, lamp.y, unit, 8)) pixelGlow(pixel, { x: lamp.x, y: lamp.y - 5, color: '#f6c275' }, ambient.glow * .9)
+        }
+        for (const node of road.magic) {
+          if (this.inFrame(node.x, node.y, unit, 8)) pixelGlow(pixel, { ...node, color: '#c392f8', radius: 1 }, ambient.glow * .74)
+        }
+      }
+      this.scene.forEach((item, index) => {
+        const { sprite } = item
+        if (!sprite || (item.alpha ?? 1) < .5) return
+        for (const light of sprite.lights) {
+          const x = item.x + light.x - sprite.anchorX
+          const y = item.y + light.y - sprite.anchorY
+          if (this.inFrame(x, y, unit, 8) && !covered(item, index, x, y)) pixelGlow(pixel, { ...light, x, y }, ambient.glow)
+        }
+      })
+      if (state.map.layout === 'diorama') {
+        const network = utilityNetwork(state)
+        for (const point of network.lines('powerLine')) {
+          const pos = this.artPoint({ x: point.x + .5 + (timeSlice % 5) / 9, y: point.y + .5 })
+          if (this.inFrame(pos.x, pos.y, unit) && (point.x + point.y + timeSlice) % 5 === 0 && network.activeLine('powerLine', point)) {
+            pixelGlow(pixel, { ...pos, color: '#c6a0ee', radius: 1 }, ambient.glow * .72)
+          }
+        }
+      }
+    }
+
+    this.worldTransform(p, scale)
+    drawPlayableBounds(ctx, state.map, false, tool === 'terrain', scale)
+    if (state.map.layout === 'diorama') {
+      if (tool === 'power' || overlay === 'power') drawUtilityLines(ctx, state, 'powerLine', true)
       if (tool === 'water' || overlay === 'water') drawUtilityLines(ctx, state, 'waterPipe', true)
     }
-    if (overlay === 'density') ctx.drawImage(this.heatmap.canvas, 0, 0, map.width, map.height)
-    const incidentOverlay = overlay === 'health' ? 'hospital' : overlay === 'crime' ? 'police' : undefined
-    if (incidentOverlay) drawIncidentMarkers(ctx, state, projection, incidentOverlay)
-    for (const pulse of this.pulses) paintBuildPulse(ctx, pulse, now)
-    for (const demolition of options.demolitions ?? []) drawDemolition(ctx, demolition, now)
+    const incident = overlay === 'health' ? 'hospital' : overlay === 'crime' ? 'police' : undefined
+    if (incident) drawIncidentMarkers(ctx, state, p, incident)
+    for (const effect of options.demolitions ?? []) drawDemolition(ctx, effect, now)
     if (options.selected) drawSelection(ctx, state, options.selected)
     if (options.tutorialHint) drawTutorialHint(ctx, options.tutorialHint)
     if (options.preview) drawPreview(ctx, options.preview)
     else if (options.lineOrigin) drawRoadOrigin(ctx, options.lineOrigin)
+    if (detailed && options.preview) {
+      this.artTransform(scale)
+      this.ghost(state, options.preview)
+    }
+
+    if (overlay === 'none' && tool === 'select') {
+      this.screenTransform()
+      ctx.font = '600 12px system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      for (const landmark of state.map.landmarks) {
+        if (landmark.kind === 'land' && scale > 20) continue
+        const point = projectPoint(p, landmark)
+        const x = this.frameOrigin.x + point.x * scale
+        const y = this.frameOrigin.y + point.y * scale
+        if (x < 30 || x > this.cssWidth - 30 || y < 20 || y > this.cssHeight - 20) continue
+        ctx.fillStyle = ambient.glow > .45 ? '#f1dbab' : arcana.ink
+        ctx.strokeStyle = ambient.glow > .45 ? '#212e36b0' : '#d7d6adad'
+        ctx.lineWidth = 3
+        ctx.strokeText(landmark.name, x, y)
+        ctx.fillText(landmark.name, x, y)
+      }
+    }
   }
 }
