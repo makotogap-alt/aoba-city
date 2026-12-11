@@ -3,8 +3,7 @@ import { GAME_CONFIG, INCIDENT_CONFIG, isZoneKind } from './config'
 import { localEnvironment } from './EnvironmentSystem'
 import { incidentFacility, incidentFacilityCapacity, incidentTravelReader, regionalIncidentTravelReader } from './IncidentRouting'
 import { createBuildingIncidentReader, emptyIncidentState, emptyIncidentTotals } from './IncidentStatus'
-import { servicesInOperation } from './PublicServiceSystem'
-import { utilityCoverage } from './UtilitySystem'
+import { utilityNetwork } from './UtilitySystem'
 import type { Building, GameState, Incident, IncidentKind, IncidentOutcome, IncidentState, IncidentTotals } from './types'
 
 export { createIncidentCoverageReader } from './IncidentRouting'
@@ -51,9 +50,9 @@ function addCases(state: GameState, incidents: IncidentState, building: Building
 }
 
 function generateIncidents(state: GameState, incidents: IncidentState, congestion: number) {
-  const services = servicesInOperation(state)
+  const { at } = utilityNetwork(state)
   const readIncidents = createBuildingIncidentReader(state)
-  const { population, jobs, unemployed, employed, happiness } = state.metrics
+  const { population, unemployed, employed, happiness } = state.metrics
   const unemployment = unemployed / Math.max(1, unemployed + employed)
   const insecurity = clamp((70 - happiness) / 40)
   const shortage = clamp((population - 15) / 70)
@@ -65,8 +64,10 @@ function generateIncidents(state: GameState, incidents: IncidentState, congestio
     const localIncidents = readIncidents(building.id, building.occupants)
     if (kind === 'residential') {
       const local = localEnvironment(state, building, congestion)
-      const utilities = utilityCoverage(services, building, population + .48 * jobs)
-      const incidence = medical.baseRisk + local.pollution * medical.pollutionRisk + shortage *
+      const utilities = at(building)
+      const sanitation = state.map.layout === 'diorama' ? shortage * (1 - utilities.garbage) * medical.garbageRisk : 0
+      const incidence = medical.baseRisk + local.pollution * medical.pollutionRisk + local.soil * medical.soilRisk
+        + utilities.waterContamination * medical.contaminatedWaterRisk + sanitation + shortage *
         ((1 - utilities.water) * medical.waterShortfallRisk + (1 - utilities.sewage) * medical.sewageShortfallRisk)
       addCases(state, incidents, building, 'medical', building.occupants * incidence, localIncidents.medical)
     }

@@ -93,7 +93,7 @@ function checkRoute(state: GameState, points: Point[], options: RoadOptions): Ro
     const point = points[index]
     const tile = tileAt(map, point)
     if (!tile || !inPlayable(map, point)) {
-      return { points, valid: false, message: 'この範囲を建設するには都市の拡張が必要です。', cost }
+      return { points, valid: false, message: map.layout === 'diorama' ? 'マップの中に道路を引いてください。' : 'この範囲を建設するには都市の拡張が必要です。', cost }
     }
     if (tile.terrain === 'water') {
       crossesWater = true

@@ -9,6 +9,7 @@ import {
 } from './SceneArt'
 import { drawFlora, drawMapTray, drawTerrain, SEA_COLOR, TABLE_COLOR } from './TerrainArt'
 import { drawTutorialHint } from './TutorialArt'
+import { drawUtilityLines } from './UtilityArt'
 
 export type { ViewMode } from './CameraProjection'
 
@@ -16,7 +17,7 @@ interface DrawOptions {
   overlay?: Overlay
   tool?: Tool
   preview?: RenderPreview
-  roadOrigin?: Point
+  lineOrigin?: Point
   tutorialHint?: TutorialHint
   selected?: Point
   vehicles?: readonly Vehicle[]
@@ -132,7 +133,7 @@ export class RenderSystem {
   private lastTime = 0
   private lastTool?: Tool
   private lastPreview?: RenderPreview
-  private lastRoadOrigin?: Point
+  private lastLineOrigin?: Point
   private lastTutorialHint?: TutorialHint
   private lastSelected?: Point
   private lastOverlay?: Overlay
@@ -178,8 +179,7 @@ export class RenderSystem {
   private startingZoom() {
     const map = this.map
     if (map?.layout === 'diorama') {
-      const { width, height } = map.playable
-      const scale = fitScale(groundProjection(this.mode), width, height, this.cssWidth * 0.84, this.cssHeight * 0.81)
+      const scale = fitScale(groundProjection(this.mode), 20, 20, this.cssWidth * 0.84, this.cssHeight * 0.81)
       return clamp(scale / this.baseScale, 0.55, MAX_ZOOM)
     }
     return map?.purchasedParcels && map.playable.width <= 16 ? 1.8 : 1
@@ -388,7 +388,8 @@ export class RenderSystem {
     if (overlay === 'none' || overlay === 'traffic') return false
     const incident = overlay === 'health' || overlay === 'crime'
     const incidentRevision = incident ? state.incidents?.revision ?? -1 : -1
-    const day = incident ? state.day : Math.floor(state.day / 7)
+    const daily = incident || (state.map.layout === 'diorama' && ['water', 'power', 'pollution'].includes(overlay))
+    const day = daily ? state.day : Math.floor(state.day / 7)
     if (this.heatMode === overlay && this.heatRevision === state.revision && this.heatDay === day && this.heatIncidentRevision === incidentRevision &&
         (overlay !== 'pollution' || now - this.heatStamp < 1600)) return false
     const { map } = state
@@ -435,11 +436,11 @@ export class RenderSystem {
     this.pulses = this.pulses.filter(pulse => now - pulse.time < 820)
     const hasEffects = !!(this.pulses.length || options.demolitions?.length || options.vehicles?.length || overlay === 'traffic')
     const changed = this.lastTool !== tool || this.lastPreview !== options.preview || this.lastSelected !== options.selected ||
-      this.lastOverlay !== overlay || this.lastTutorialHint !== options.tutorialHint || this.lastRoadOrigin !== options.roadOrigin
+      this.lastOverlay !== overlay || this.lastTutorialHint !== options.tutorialHint || this.lastLineOrigin !== options.lineOrigin
     if (!resized && !moved && !texturesUpdated && !heatUpdated && !reachUpdated && !changed && !hasEffects && !this.drewEffects) return
     this.lastTool = tool
     this.lastPreview = options.preview
-    this.lastRoadOrigin = options.roadOrigin
+    this.lastLineOrigin = options.lineOrigin
     this.lastTutorialHint = options.tutorialHint
     this.lastSelected = options.selected
     this.lastOverlay = overlay
@@ -496,6 +497,10 @@ export class RenderSystem {
     }
     ctx.drawImage(this.structures.canvas, -STRUCTURE_PADDING, -STRUCTURE_PADDING,
       map.width + STRUCTURE_PADDING * 2, map.height + STRUCTURE_PADDING * 2)
+    if (diorama) {
+      drawUtilityLines(ctx, state, 'powerLine', tool === 'power' || overlay === 'power')
+      if (tool === 'water' || overlay === 'water') drawUtilityLines(ctx, state, 'waterPipe', true)
+    }
     if (overlay === 'density') ctx.drawImage(this.heatmap.canvas, 0, 0, map.width, map.height)
     const incidentOverlay = overlay === 'health' ? 'hospital' : overlay === 'crime' ? 'police' : undefined
     if (incidentOverlay) drawIncidentMarkers(ctx, state, projection, incidentOverlay)
@@ -504,6 +509,6 @@ export class RenderSystem {
     if (options.selected) drawSelection(ctx, state, options.selected)
     if (options.tutorialHint) drawTutorialHint(ctx, options.tutorialHint)
     if (options.preview) drawPreview(ctx, options.preview)
-    else if (options.roadOrigin) drawRoadOrigin(ctx, options.roadOrigin)
+    else if (options.lineOrigin) drawRoadOrigin(ctx, options.lineOrigin)
   }
 }

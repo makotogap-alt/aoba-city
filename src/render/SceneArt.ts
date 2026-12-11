@@ -1,10 +1,12 @@
 import { createIncidentIndicatorReader, createTileIndicatorReader } from '../sim/EnvironmentSystem'
 import { availableParcels, inPlayable, ownedParcels } from '../sim/MapSystem'
+import { utilityNetwork } from '../sim/UtilitySystem'
 import type { CityMap, Demolition, GameState, Overlay, Point, RenderPreview, ZoneKind } from '../sim/types'
 import { CITY_PALETTE, ZONE_PALETTE } from '../visual/CityPalette'
 import { FACILITY_COLORS } from '../visual/FacilityTheme'
 import { drawFacilitySymbol } from './BuildingSymbols'
 import { artRandom } from './TerrainArt'
+import { utilityColor } from './UtilityArt'
 
 const zones: ZoneKind[] = ['residential', 'commercial', 'industrial']
 
@@ -213,7 +215,21 @@ export function drawPreview(ctx: CanvasRenderingContext2D, preview: RenderPrevie
   const color = !preview.valid ? '#b95453' : preview.tool === 'bulldoze' ? '#bd7651'
     : preview.zone ? ZONE_PALETTE[preview.zone].ink : ZONE_PALETTE.residential.ink
   ctx.save()
-  if (preview.tool === 'road') {
+  if (preview.utility) {
+    const lineColor = preview.valid ? utilityColor[preview.utility] : '#a23e4c'
+    const path = new Path2D()
+    const [first, ...route] = preview.points
+    path.moveTo(first.x + .5, first.y + .5)
+    for (const point of route) path.lineTo(point.x + .5, point.y + .5)
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = .26
+    ctx.strokeStyle = CITY_PALETTE.paper
+    ctx.stroke(path)
+    ctx.lineWidth = .14
+    ctx.strokeStyle = lineColor
+    ctx.stroke(path)
+    drawRoadOrigin(ctx, preview.origin ?? first, lineColor)
+  } else if (preview.tool === 'road') {
     drawRoadPreview(ctx, preview, color)
   } else {
     ctx.fillStyle = preview.valid && theme ? theme.fill + 'b5' : color + '78'
@@ -268,11 +284,19 @@ export function paintCoverageOverlay(
   ctx: CanvasRenderingContext2D, state: GameState, mode: CoverageMode, congestion?: ReadonlyMap<number, number>,
 ) {
   const { map } = state
-  const colors = indicatorColors[mode]
+  const groundColors = indicatorColors[mode]
+  const waterColors = { low: [125, 141, 179], high: [104, 50, 139], base: 0, intensity: .75 }
+  const persistent = mode === 'pollution' && map.layout === 'diorama'
   const incident = mode === 'health' || mode === 'crime'
+  const readWater = mode === 'water' && map.layout === 'diorama' ? utilityNetwork(state).at : undefined
   const image = ctx.createImageData(map.width, map.height)
   let sample: (point: Point) => number
-  if (incident) {
+  if (persistent) {
+    sample = point => map.tiles[point.y * map.width + point.x].pollution ?? 0
+  } else if (mode === 'power' || mode === 'water') {
+    const { at } = utilityNetwork(state)
+    sample = point => at(point)[mode]
+  } else if (incident) {
     const read = createIncidentIndicatorReader(state)
     sample = point => read(point)[mode]
   } else {
@@ -282,14 +306,20 @@ export function paintCoverageOverlay(
   for (let y = 0; y < map.height; y += 1) {
     for (let x = 0; x < map.width; x += 1) {
       const index = y * map.width + x
-      if (map.tiles[index].terrain === 'water' && mode !== 'pollution') continue
-      const value = Math.min(1, Math.max(0, sample({ x, y })))
+      const water = map.tiles[index].terrain === 'water'
+      if (water && mode !== 'pollution') continue
+      const colors = water && persistent ? waterColors : groundColors
+      const point = { x, y }
+      const supply = readWater?.(point)
+      const value = Math.min(1, Math.max(0, supply?.water ?? sample(point)))
       const strength = incident || mode === 'density' ? Math.sqrt(value) : value
       const colorWeight = mode === 'pollution' ? Math.min(1, value * 2.8) : incident ? strength : value
+      const waterRisk = supply ? Math.min(1, supply.waterContamination * 3.5) * value : 0
       for (let color = 0; color < 3; color += 1) {
-        image.data[index * 4 + color] = colors.low[color] + (colors.high[color] - colors.low[color]) * colorWeight
+        const normal = colors.low[color] + (colors.high[color] - colors.low[color]) * colorWeight
+        image.data[index * 4 + color] = normal + (waterColors.high[color] - normal) * waterRisk
       }
-      const opacity = mode === 'pollution' ? Math.min(1, value * 3.5) : strength
+      const opacity = persistent ? Math.sqrt(value) : mode === 'pollution' ? Math.min(1, value * 3.5) : strength
       image.data[index * 4 + 3] = Math.round(255 * Math.min(0.82, colors.base + opacity * colors.intensity))
     }
   }

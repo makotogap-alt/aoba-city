@@ -3,6 +3,7 @@ export type Terrain = 'grass' | 'forest' | 'sand' | 'water'
 export type ZoneKind = 'residential' | 'commercial' | 'industrial'
 export type Density = 'auto' | 'low' | 'medium' | 'high'
 export type RoadKind = 'street' | 'avenue' | 'bridge' | 'elevated' | 'tunnel'
+export type UtilityKind = 'powerLine' | 'waterPipe'
 export type FacilityKind = 'power' | 'water' | 'sewage' | 'waste' | 'school' | 'hospital' | 'police' | 'fire' | 'park'
 export type ScenicKind = 'harbor' | 'hall' | 'boathouse' | 'farm' | 'cottage' | 'greenhouse' | 'plaza' | 'lighthouse'
 export type BuildingKind = ZoneKind | FacilityKind | ScenicKind
@@ -21,6 +22,10 @@ export interface Tile {
   zone?: ZoneKind
   density?: Density
   building?: number
+  powerLine?: true
+  waterPipe?: true
+  /** Persistent ground or surface-water contamination, from 0 to 1. */
+  pollution?: number
 }
 export interface Road {
   kind: RoadKind
@@ -140,7 +145,9 @@ export interface GameState {
 }
 export interface ActionResult { ok: boolean; message: string; cost?: number }
 export interface RoadOptions { kind: RoadKind; speed?: number; direction?: Direction; signal?: Signal }
-export interface RenderPreview { points: Point[]; valid: boolean; tool: Tool; zone?: ZoneKind; facility?: FacilityKind; origin?: Point }
+export interface RenderPreview {
+  points: Point[]; valid: boolean; tool: Tool; zone?: ZoneKind; facility?: FacilityKind; utility?: UtilityKind; origin?: Point
+}
 export type TutorialHint =
   | { kind: 'road'; points: Point[] }
   | { kind: 'zone'; point: Point; zone: ZoneKind }

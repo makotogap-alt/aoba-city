@@ -142,8 +142,7 @@ export function generateMap(seed: number, layout: MapLayout = 'diorama'): CityMa
     height,
     layout,
     tiles,
-    playable: diorama
-      ? { x: DISTRICT_SIZE, y: DISTRICT_SIZE * 2, width: DISTRICT_SIZE, height: DISTRICT_SIZE }
+    playable: diorama ? { x: 0, y: 0, width, height }
       : { x: 17, y: 18, width: COASTAL_PARCEL_SIZE, height: COASTAL_PARCEL_SIZE },
     purchasedParcels: [],
     center: diorama ? { x: 30, y: 50 } : { x: 25, y: 26 },
@@ -175,6 +174,27 @@ export function inPlayable(map: CityMap, point: Point): boolean {
 
 export function tileAt(map: CityMap, point: Point): Tile | undefined {
   return inBounds(map, point) ? map.tiles[point.y * map.width + point.x] : undefined
+}
+
+export function unlockDiorama(map: CityMap): void {
+  if (map.layout !== 'diorama') return
+  map.playable = { x: 0, y: 0, width: map.width, height: map.height }
+  delete map.purchasedParcels
+}
+
+/** Take water only from the four edges of the lot, leaving diagonal corners out. */
+export function watersideTiles(map: CityMap, { x, y, width, height }: Bounds): Tile[] {
+  const water: Tile[] = []
+  for (let row = y - 1; row <= y + height; row++) {
+    for (let column = x - 1; column <= x + width; column++) {
+      const withinX = column >= x && column < x + width
+      const withinY = row >= y && row < y + height
+      if (withinX === withinY) continue
+      const tile = tileAt(map, { x: column, y: row })
+      if (tile?.terrain === 'water') water.push(tile)
+    }
+  }
+  return water
 }
 
 export interface LandParcel extends Bounds {

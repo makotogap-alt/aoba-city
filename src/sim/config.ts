@@ -1,5 +1,5 @@
 import { DAYS_PER_MONTH } from './TimeSystem'
-import type { Building, BuildingKind, Density, FacilityKind, IncidentFacilityKind, IncidentKind, RoadKind, ScenicKind, ZoneKind } from './types'
+import type { Building, BuildingKind, Density, FacilityKind, IncidentFacilityKind, IncidentKind, RoadKind, ScenicKind, UtilityKind, ZoneKind } from './types'
 
 export const GAME_CONFIG = {
   initialSeed: 7284,
@@ -33,7 +33,8 @@ export const INCIDENT_CONFIG = {
     crime: { capacity: 1, delay: 4, days: 9, urgentDays: 13 },
   } satisfies Record<IncidentKind, { capacity: number; delay: number; days: number; urgentDays: number }>,
   medical: {
-    baseRisk: .0031, pollutionRisk: .009, waterShortfallRisk: .004, sewageShortfallRisk: .0024,
+    baseRisk: .0031, pollutionRisk: .009, soilRisk: .015, contaminatedWaterRisk: .027,
+    waterShortfallRisk: .004, sewageShortfallRisk: .0024, garbageRisk: .003,
     urgentShare: .23, maxWait: 18, urgentMaxWait: 10, unresolvedImpact: .18, urgentImpact: .36,
   },
   crime: {
@@ -63,6 +64,25 @@ export const INCIDENT_CONFIG = {
 } as const
 
 export const TAX_BASE: Record<ZoneKind, number> = { residential: 105, commercial: 186, industrial: 160 }
+
+export const UTILITY_LINES: Record<UtilityKind, { label: string; cost: number; upkeep: number }> = {
+  powerLine: { label: '電線', cost: 24, upkeep: 1 },
+  waterPipe: { label: '水道管', cost: 18, upkeep: 1 },
+}
+
+export const UTILITY_CONFIG = {
+  privatePowerDemand: { residential: 1, commercial: 1.3, industrial: 2.2 },
+  privateWaterDemand: { residential: 1, commercial: 1, industrial: 1.5 },
+  facilityPowerDemand: { power: 0, water: 26, sewage: 20, waste: 18, hospital: 15, school: 9, police: 6, fire: 6, park: 0 },
+  facilityWaterDemand: { power: 0, water: 0, sewage: 0, waste: 0, hospital: 12, school: 8, police: 4, fire: 5, park: 0 },
+} as const
+
+export const POLLUTION_CONFIG = {
+  soilRetention: 0.992,
+  waterRetention: 0.962,
+  industrial: { radius: 5, soil: 0.061, runoff: 0.051 },
+  waste: { radius: 6, soil: 0.072, runoff: 0.049 },
+} as const
 
 export const ZONE_CAPACITY: Record<ZoneKind, Record<Exclude<Density, 'auto'>, number>> = {
   residential: { low: 6, medium: 24, high: 64 },
@@ -100,7 +120,7 @@ export interface FacilitySpec {
 
 export const FACILITIES: Record<FacilityKind, FacilitySpec> = {
   power: { label: '発電所', cost: 3_500, upkeep: 135, range: 28, capacity: 650, width: 2, height: 2 },
-  water: { label: '浄水場', cost: 2_700, upkeep: 105, range: 24, capacity: 540, width: 2, height: 2 },
+  water: { label: '取水・浄水場', cost: 2_700, upkeep: 105, range: 24, capacity: 540, width: 2, height: 2 },
   sewage: { label: '下水処理場', cost: 2_400, upkeep: 90, range: 23, capacity: 500, width: 2, height: 2 },
   waste: { label: 'ごみ処理場', cost: 1_800, upkeep: 85, range: 22, capacity: 440, width: 2, height: 2 },
   school: { label: '学校', cost: 2_200, upkeep: 110, range: 14, capacity: 260, width: 2, height: 2 },

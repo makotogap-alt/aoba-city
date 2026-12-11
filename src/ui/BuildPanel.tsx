@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { availableParcels, ownedParcels, parcelCount } from '../sim/MapSystem'
 import { Brush, Building2, ChevronRight, Hand, MapPinned, Route, SlidersHorizontal, SquareDashed, Workflow, X } from 'lucide-react'
-import { DENSITIES, FACILITIES, INCIDENT_CONFIG, ROADS, ZONES } from '../sim/config'
+import { DENSITIES, FACILITIES, INCIDENT_CONFIG, ROADS, UTILITY_LINES, ZONES } from '../sim/config'
 import type { Density, FacilityKind, RoadKind, ZoneKind } from '../sim/types'
 import { ZONE_PALETTE } from '../visual/CityPalette'
 import { currency, toolList, zoneKinds } from './catalog'
@@ -54,14 +54,32 @@ function FacilitySettings({ city }: { city: CityController }) {
   const active = city.selectedFacility
   const spec = FACILITIES[active]
   const incidentService = active === 'hospital' || active === 'police' ? INCIDENT_CONFIG.local[active] : undefined
+  const networked = city.modern && (active === 'power' || active === 'water' || active === 'sewage')
   return <>
     <dl className="facility-details">
       <div><dt>建設費</dt><dd>{currency(spec.cost)}</dd></div>
       <div><dt>月間維持費</dt><dd>{currency(spec.upkeep)}</dd></div>
-      <div><dt>範囲</dt><dd>{spec.range} マス{incidentService && '（道路沿い）'}</dd></div>
+      {!networked && <div><dt>範囲</dt><dd>{spec.range} マス{incidentService && '（道路沿い）'}</dd></div>}
       <div><dt>{incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>
     </dl>
     {incidentService && <p className="panel-copy">空き地にカーソルを合わせると、道路を通って対応できる範囲を確認できます。</p>}
+    {networked && <p className="panel-copy">{active === 'power' ? '発電所の敷地に電線をつなぎ、建物のそばまで延ばします。' : active === 'water'
+      ? '海・川・湖に面した陸地に建てます。電線で電力を届け、水道管で配水します。'
+      : '電線と水道管をつなぐと、同じ配管の建物から出る下水を処理します。'}</p>}
+    {city.modern && active === 'waste' && <p className="panel-copy">ごみを回収します。処理場の周りは汚染が進むため、住宅や取水場所から離して置きます。</p>}
+  </>
+}
+
+function LineSettings({ city }: { city: CityController }) {
+  return <>
+    <div className="segmented" aria-label="設備の操作">
+      <button aria-pressed={!city.removeLine} onClick={() => { city.clearGesture(); city.setRemoveLine(false) }}>敷設</button>
+      <button aria-pressed={city.removeLine} onClick={() => { city.clearGesture(); city.setRemoveLine(true) }}>撤去</button>
+    </div>
+    <p className="panel-copy">{city.utility === 'powerLine'
+      ? '発電所から建物のそばまで、途切れずにつなぎます。水面は橋や高架道路に沿って渡れます。'
+      : '取水・浄水場や下水処理場から建物のそばまでつなぎます。道路と重ねたり、水面の下を通したりできます。'}</p>
+    <button className="solid wide" onClick={() => city.setOverlay(city.utility === 'powerLine' ? 'power' : 'water')}>供給範囲を表示</button>
   </>
 }
 
@@ -110,9 +128,17 @@ function BuildChoice({ city }: { city: CityController }) {
         onChange={event => city.setZoneKind(event.target.value as ZoneKind)}>
         {zoneKinds.map(kind => <option value={kind} key={kind}>{ZONES[kind].label}</option>)}
       </select>
+    case 'power':
+      return city.modern ? <select className="build-choice" aria-label="電力設備の種類" value={city.powerItem}
+        onChange={event => city.choosePowerItem(event.target.value as typeof city.powerItem)}>
+        <option value="power">{FACILITIES.power.label}</option>
+        <option value="powerLine">{UTILITY_LINES.powerLine.label}</option>
+      </select> : null
     case 'water':
-      return <select className="build-choice" aria-label="水道施設の種類" value={city.waterFacility} onChange={event => city.setWaterFacility(event.target.value as FacilityKind)}>
+      return <select className="build-choice" aria-label="水道設備の種類" value={city.modern ? city.waterItem : city.selectedFacility}
+        onChange={event => city.chooseWaterItem(event.target.value as typeof city.waterItem)}>
         {(['water', 'sewage'] as const).map(kind => <option value={kind} key={kind}>{FACILITIES[kind].label}</option>)}
+        {city.modern && <option value="waterPipe">{UTILITY_LINES.waterPipe.label}</option>}
       </select>
     case 'facility':
       return <select className="build-choice" aria-label="公共施設の種類" value={city.facility} onChange={event => city.setFacility(event.target.value as FacilityKind)}>
@@ -124,10 +150,14 @@ function BuildChoice({ city }: { city: CityController }) {
 
 function buildInstruction(city: CityController) {
   if (city.moveMode) return 'ドラッグで地図を移動'
+  if (city.utility) {
+    if (city.removeLine) return 'クリック、またはドラッグで撤去'
+    return city.lineOrigin ? '終点をクリック · Escで取り消し' : 'ドラッグ、または始点と終点をクリック'
+  }
   switch (city.tool) {
     case 'road':
       if (city.roadMode === 'upgrade') return '更新する道路をクリック'
-      return city.roadOrigin ? '終点をクリック · Escで取り消し' : 'ドラッグ、または始点と終点をクリック'
+      return city.lineOrigin ? '終点をクリック · Escで取り消し' : 'ドラッグ、または始点と終点をクリック'
     case 'zone':
       return city.zoneMode === 'building' ? '道路沿いをクリックして配置' : '道路沿いをドラッグして指定'
     case 'bulldoze':
@@ -135,6 +165,7 @@ function buildInstruction(city: CityController) {
     case 'power':
     case 'water':
     case 'facility': {
+      if (city.modern && city.selectedFacility === 'water') return '水辺と道路に面した陸地に配置'
       const { width, height } = FACILITIES[city.selectedFacility]
       return `道路沿いに配置（${width} × ${height} マス）`
     }
@@ -147,11 +178,12 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
   const [expanded, setExpanded] = useState(city.tool === 'terrain')
   const detailsId = useId()
   const instruction = buildInstruction(city)
-  const facilityTool = city.tool === 'power' || city.tool === 'water' || city.tool === 'facility'
+  const facilityTool = !city.utility && (city.tool === 'power' || city.tool === 'water' || city.tool === 'facility')
   const estimate = city.estimate?.valid ? city.estimate.cost : undefined
   let cost = ''
   if (!city.moveMode) {
     if (estimate !== undefined) cost = estimate ? currency(estimate) : '無料'
+    else if (city.utility && !city.removeLine) cost = `${currency(UTILITY_LINES[city.utility].cost)}／マス`
     else if (city.tool === 'road' && city.roadMode === 'build') cost = `${currency(ROADS[city.roadKind].cost)}／マス`
     else if (facilityTool) cost = currency(FACILITIES[city.selectedFacility].cost)
   }
@@ -175,6 +207,7 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
     {city.tool !== 'bulldoze' && <div className="build-details" id={detailsId} hidden={!expanded}>
       {city.tool === 'road' && <RoadSettings city={city} />}
       {city.tool === 'zone' && <ZoneSettings city={city} />}
+      {city.utility && <LineSettings city={city} />}
       {facilityTool && <FacilitySettings city={city} />}
       {city.tool === 'terrain' && <LandPanel city={city} />}
       {city.tool === 'transit' && <div className="transit-rows">

@@ -3,12 +3,14 @@ import { GAME_CONFIG } from './config'
 import { calculateMetrics, settleMonth } from './EconomySystem'
 import { advanceIncidents, reconcileIncidents } from './IncidentSystem'
 import { emptyIncidentState } from './IncidentStatus'
-import { availableParcels, generateMap, inPlayable, tileAt } from './MapSystem'
+import { availableParcels, generateMap, inPlayable, tileAt, unlockDiorama } from './MapSystem'
 import { migrate } from './PopulationSystem'
+import { advancePollution } from './PollutionSystem'
 import { buildRoad, previewRoad, removeRoad, seedRoads } from './RoadSystem'
 import { startsNewMonth } from './TimeSystem'
+import { editUtilityLine } from './UtilityLineSystem'
 import { growZones, paintZones } from './ZoneSystem'
-import type { ActionResult, Building, BuildingKind, Density, GameState, MapLayout, Metrics, Point, RoadOptions, ZoneKind } from './types'
+import type { ActionResult, Building, BuildingKind, Density, GameState, MapLayout, Metrics, Point, RoadOptions, UtilityKind, ZoneKind } from './types'
 
 const INITIAL_METRICS: Metrics = {
   population: 0, housing: 0, jobs: 0, employed: 0, unemployed: 0, households: 0,
@@ -54,6 +56,7 @@ export class GameSystem {
       if (this.state.buildings.some((building) => building.readyAt === this.state.day)) this.state.revision++
       migrate(this.state, this.congestion)
       maintainBuildings(this.state)
+      advancePollution(this.state)
       advanceIncidents(this.state, this.congestion)
       this.refreshMetrics()
       growZones(this.state)
@@ -76,6 +79,15 @@ export class GameSystem {
   editRoad(point: Point, options: RoadOptions): ActionResult {
     if (!tileAt(this.state.map, point)?.road) return { ok: false, message: '編集する道路を選んでください。' }
     return this.roadLine(point, point, options)
+  }
+
+  utilityLine(start: Point, end: Point, kind: UtilityKind, remove = false, apply = true) {
+    const result = editUtilityLine(this.state, start, end, kind, remove, apply)
+    if (apply && result.ok) {
+      reconcileIncidents(this.state)
+      this.refreshMetrics()
+    }
+    return result
   }
 
   zone(points: Point[], kind: ZoneKind, density: Density, apply = true): ActionResult & { removed?: Building[] } {
@@ -171,10 +183,12 @@ export class GameSystem {
   replaceState(state: GameState): void {
     this.state = state
     state.incidents ??= emptyIncidentState()
+    unlockDiorama(state.map)
     this.state.revision++
     this.state.terrainRevision++
     this.state.roadRevision++
     this.congestion = 0
+    this.refreshMetrics()
   }
 
   private refreshMetrics(): void {

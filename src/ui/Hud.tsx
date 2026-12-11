@@ -93,7 +93,7 @@ export function DemandCard({ city }: { city: CityController }) {
 export function BuildToolbar({ city }: { city: CityController }) {
   return (
     <nav className="window build-toolbar" aria-label="建設ツール">
-      {toolList.map(({ id, title, icon: Icon, key }) => (
+      {toolList.filter(({ id }) => id !== 'terrain' || !city.modern).map(({ id, title, icon: Icon, key }) => (
         <button key={id} data-tool={id} className={city.tool === id ? 'active' : ''} aria-pressed={city.tool === id}
           onClick={() => city.chooseTool(city.tool === id && id !== 'select' ? 'select' : id)} title={`${title}（${key}）`}>
           <span className="tool-glyph" aria-hidden="true"><Icon size={20} strokeWidth={2} /></span>
@@ -107,6 +107,9 @@ export function BuildToolbar({ city }: { city: CityController }) {
 export function ViewControls({ city }: { city: CityController }) {
   const [expanded, setExpanded] = useState(false)
   const active = overlays.find(mode => mode.id === city.overlay)!
+  const caption = city.modern ? active.caption
+    : city.overlay === 'power' || city.overlay === 'water' ? '色が濃い場所ほど供給が充足'
+    : city.overlay === 'pollution' ? '色が濃い場所ほど汚染が進行' : active.caption
   const Icon = active.icon
   return (
     <section className="view-ui" aria-label="地図表示">
@@ -121,7 +124,7 @@ export function ViewControls({ city }: { city: CityController }) {
           onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-label="情報表示モード"><Icon size={15} /> {city.overlay === 'none' ? '情報表示' : active.title}<ChevronDown size={13} /></button>
         <button className="window square-button help-button" title="操作ガイド" aria-label="操作ガイド" onClick={() => city.toggleSide('help')}><CircleHelp size={18} /></button>
       </div>
-      {active.caption && <div className={`window overlay-legend ${active.id}`}><i />{active.caption}</div>}
+      {caption && <div className={`window overlay-legend ${active.id}`}><i />{caption}</div>}
     </section>
   )
 }

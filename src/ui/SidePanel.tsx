@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
 import { Activity, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, HeartPulse, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
 import { buildingLabel, DENSITIES, FACILITIES, GAME_CONFIG, isFacilityKind, isZoneKind, ROADS, ZONES } from '../sim/config'
+import { watersideTiles } from '../sim/MapSystem'
 import { hasSave } from '../sim/SaveSystem'
 import { calendarDate } from '../sim/TimeSystem'
+import { intakeContamination, utilityNetwork } from '../sim/UtilitySystem'
+import type { Building, GameState, Point, Tile } from '../sim/types'
 import { currency, number, signedCurrency, zoneKinds } from './catalog'
 import { FacilityBadge } from './FacilityBadge'
 import { CivicPanel, civicBuildingFacts, openCivicPanel } from './CivicPanel'
@@ -14,12 +17,52 @@ function Facts({ facts }: { facts: [string, string | number][] }) {
   ))}</dl>
 }
 
+const percent = (value: number) => `${number(value * 100)}%`
+
+function buildingServices(state: GameState, building: Building): [string, string | number][] {
+  if (state.map.layout !== 'diorama' || building.scenic) return []
+  const network = utilityNetwork(state)
+  const { power, water, sewage, garbage, waterContamination } = network.at(building)
+  const wire = network.connected('powerLine', building)
+  const pipe = network.connected('waterPipe', building)
+  const road = Boolean(building.entrance)
+  const ready = building.readyAt <= state.day
+  if (building.kind === 'power') {
+    const status = !ready ? '建設中' : !road ? '道路未接続' : wire ? '送電中' : '電線未接続'
+    return [['送電', status]]
+  }
+  if (building.kind === 'water' || building.kind === 'sewage') {
+    const shore = watersideTiles(state.map, building).length > 0
+    const status = !ready ? '建設中' : !road ? '道路未接続' : !power ? '電力なし' : !pipe ? '水道管未接続'
+      : building.kind === 'water' && !shore ? '取水できる水辺なし' : building.kind === 'water' ? '配水中' : '下水処理中'
+    const rows: [string, string][] = [['稼働状況', status], ['電力充足', percent(power)]]
+    if (building.kind === 'water' && shore) rows.push(['取水地点の汚染', percent(intakeContamination(state.map, building))])
+    return rows
+  }
+  const rows: [string, string][] = [['電力充足', percent(power)]]
+  if (isZoneKind(building.kind) || building.kind === 'hospital') {
+    rows.push(['水道充足', percent(water)], ['供給水の汚染', water > 0 ? percent(waterContamination) : '給水なし'])
+  }
+  if (isZoneKind(building.kind)) rows.push(['下水処理', percent(sewage)], ['ごみ回収', percent(garbage)])
+  return rows
+}
+
+function groundFacts(state: GameState, point: Point, tile: Tile): [string, string][] {
+  if (state.map.layout !== 'diorama') return []
+  const network = utilityNetwork(state)
+  const rows: [string, string][] = [[tile.terrain === 'water' ? '水質汚染' : '土壌汚染', percent(tile.pollution ?? 0)]]
+  if (tile.powerLine) rows.push(['電線', network.activeLine('powerLine', point) ? '通電' : '電源なし'])
+  if (tile.waterPipe) rows.push(['水道管', network.activeLine('waterPipe', point) ? '通水' : '水源なし'])
+  return rows
+}
+
 function Inspect({ city }: { city: CityController }) {
   const point = city.selected
   const { map, buildings, day } = city.state
   if (!point) return <p className="panel-copy">地図上の道路や建物をクリックしてください。</p>
   const tile = map.tiles[point.y * map.width + point.x]
   if (!tile) return null
+  const ground = groundFacts(city.state, point, tile)
   const building = buildings.find(item => item.id === tile.building)
   if (building) {
     const publicFacility = isFacilityKind(building.kind) ? FACILITIES[building.kind] : undefined
@@ -44,10 +87,13 @@ function Inspect({ city }: { city: CityController }) {
         ] as [string, string | number][] : []),
         ...(publicFacility ? [
           ...(building.kind === 'hospital' || building.kind === 'police' ? [] : [
-            ['供給能力', publicFacility.capacity], ['サービス範囲', `${publicFacility.range} マス`],
+            ['供給能力', publicFacility.capacity],
+            ...(city.modern && (building.kind === 'power' || building.kind === 'water' || building.kind === 'sewage')
+              ? [] : [['サービス範囲', `${publicFacility.range} マス`]]),
           ]),
           ['月間維持費', currency(publicFacility.upkeep)],
         ] as [string, string | number][] : []),
+        ...buildingServices(city.state, building), ...ground,
         ...civicBuildingFacts(city, building),
       ]} />
     </>
@@ -61,6 +107,7 @@ function Inspect({ city }: { city: CityController }) {
         ['容量', ROADS[road.kind].capacity], ['維持費', `${currency(ROADS[road.kind].upkeep)}／月`],
         ['信号', road.signal === 'auto' ? '自動' : road.signal === 'on' ? '点灯' : 'なし'],
         ['混雑', `${Math.round((city.flow.congestion.get(point.y * map.width + point.x) ?? 0) * 100)}%`],
+        ...ground,
       ]} />
       <button className="solid wide" onClick={() => { city.chooseTool('road'); city.setRoadMode('upgrade'); city.setRoadKind(road.kind); city.setRoadSpeed(road.speed); city.setDirection(road.direction); city.setSignal(road.signal) }}>道路を更新</button>
     </>
@@ -69,12 +116,25 @@ function Inspect({ city }: { city: CityController }) {
   return <Facts facts={[
     ['地形', terrain], ['座標', `${point.x}, ${point.y}`], ['区域', tile.zone ? ZONES[tile.zone].label : '未指定'],
     ...(tile.zone ? [['指定密度', DENSITIES[tile.density ?? 'auto']] as [string, string]] : []),
+    ...ground,
   ]} />
 }
 
 function CityOverview({ city }: { city: CityController }) {
   const { metrics, map, buildings, seed } = city.state
   const privateLots = buildings.filter(building => isZoneKind(building.kind))
+  const utilities = utilityNetwork(city.state)
+  const sanitation = { sewage: 0, garbage: 0, dirtyWater: 0, supplied: 0 }
+  if (city.modern) {
+    for (const home of privateLots) {
+      if (home.kind !== 'residential' || !home.occupants) continue
+      const supply = utilities.at(home)
+      sanitation.sewage += home.occupants * supply.sewage
+      sanitation.garbage += home.occupants * supply.garbage
+      sanitation.supplied += home.occupants * supply.water
+      sanitation.dirtyWater += home.occupants * supply.water * supply.waterContamination
+    }
+  }
   const indicators = [
     { overlay: 'traffic', label: '平均混雑', value: city.flow.averageCongestion, icon: CarFront },
     { overlay: 'power', label: '電力充足', value: metrics.power, icon: Zap },
@@ -96,6 +156,13 @@ function CityOverview({ city }: { city: CityController }) {
       ['建設中', `${number(privateLots.filter(building => building.readyAt > city.state.day).length)} 棟`],
       ['道路', `${number(map.tiles.filter(tile => tile.road).length)} マス`],
       ['求人枠', `${number(metrics.jobs)} 人`], ['シード', seed],
+      ...(city.modern ? [
+        ['電線', `${number(utilities.lines('powerLine').length)} マス`],
+        ['水道管', `${number(utilities.lines('waterPipe').length)} マス`],
+        ['住宅の下水処理', percent(sanitation.sewage / Math.max(1, metrics.population))],
+        ['住宅のごみ回収', percent(sanitation.garbage / Math.max(1, metrics.population))],
+        ['供給水の汚染', sanitation.supplied ? percent(sanitation.dirtyWater / sanitation.supplied) : '給水なし'],
+      ] as [string, string][] : []),
     ]} />
     <button className="solid wide" onClick={() => city.setSide('finances')}><Wallet size={15} />財政を開く</button>
   </>
@@ -187,13 +254,13 @@ function SettingsPanel({ city }: { city: CityController }) {
   </>
 }
 
-function Help() {
+function Help({ city }: { city: CityController }) {
   return <>
     <p className="panel-copy">道路を伸ばし、沿道に住宅・商業・工業を指定すると、需要に応じて建物が建ち始めます。民間建物の建設には通常2か月かかります。</p>
     <Facts facts={[
       ['カメラ移動', 'ドラッグ・矢印キー・WASD'], ['建設中に移動', '「移動」ボタン・Shift＋ドラッグ・右ドラッグ'],
       ['拡大・縮小', 'スクロール・＋／−'], ['初期位置に戻る', '0'],
-      ['一時停止／再開', 'Space'], ['選択・建設ツール', 'Q・1〜8'], ['操作を取り消す', 'Esc'],
+      ['一時停止／再開', 'Space'], ['選択・建設ツール', city.modern ? 'Q・1〜6・8' : 'Q・1〜8'], ['操作を取り消す', 'Esc'],
       ['セーブ', '⌘／Ctrl ＋ S'],
     ]} />
   </>

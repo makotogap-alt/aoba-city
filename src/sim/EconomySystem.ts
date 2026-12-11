@@ -1,5 +1,5 @@
 import { isReady } from './BuildingSystem'
-import { FACILITIES, GAME_CONFIG, INCIDENT_CONFIG, ROADS, TAX_BASE, isFacilityKind, isZoneKind } from './config'
+import { FACILITIES, GAME_CONFIG, INCIDENT_CONFIG, ROADS, TAX_BASE, UTILITY_LINES, isFacilityKind, isZoneKind } from './config'
 import { createBuildingIncidentReader } from './IncidentStatus'
 import { populationMetrics } from './PopulationSystem'
 import type { GameState, Metrics, ZoneKind } from './types'
@@ -15,6 +15,8 @@ export function calculateMetrics(state: GameState, congestion = 0): Metrics {
   let commercialSites = 0
   for (const tile of state.map.tiles) {
     if (tile.road) maintenance += ROADS[tile.road.kind].upkeep
+    if (tile.powerLine) maintenance += UTILITY_LINES.powerLine.upkeep
+    if (tile.waterPipe) maintenance += UTILITY_LINES.waterPipe.upkeep
   }
   for (const building of state.buildings) {
     if (building.scenic) continue
@@ -62,7 +64,7 @@ export function calculateMetrics(state: GameState, congestion = 0): Metrics {
 export function settleMonth(state: GameState): void {
   const { taxIncome, maintenance, monthBalance } = state.metrics
   state.funds += monthBalance
-  state.expansionSavings = Math.max(0, (state.expansionSavings ?? 0) + monthBalance)
+  if (state.map.layout !== 'diorama') state.expansionSavings = Math.max(0, (state.expansionSavings ?? 0) + monthBalance)
   state.history.push({ day: state.day, income: taxIncome, expenses: maintenance, balance: monthBalance })
   if (state.history.length > GAME_CONFIG.retainedMonths) state.history.shift()
 }

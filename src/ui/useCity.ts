@@ -8,13 +8,15 @@ import { deserializeGame, loadGame, saveGame, serializeGame } from '../sim/SaveS
 import { RenderSystem } from '../render/RenderSystem'
 import type {
   ActionResult, Demolition, Density, Direction, FacilityKind, Overlay, Point,
-  RenderPreview, RoadKind, Signal, Speed, Tool, TutorialHint, ZoneKind,
+  RenderPreview, RoadKind, Signal, Speed, Tool, TutorialHint, UtilityKind, ZoneKind,
 } from '../sim/types'
 import { toolList } from './catalog'
 
 export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 'settings' | 'help'
 type ZoneMode = 'rectangle' | 'brush' | 'building'
 type RoadMode = 'build' | 'upgrade'
+type PowerItem = 'power' | 'powerLine'
+type WaterItem = 'water' | 'sewage' | 'waterPipe'
 type Message = { text: string; ok: boolean; id: number }
 type PointerDrag = { id: number; startClient: Point; moved: boolean }
 type BuildDrag = PointerDrag & {
@@ -74,8 +76,10 @@ export function useCity() {
   const [direction, setDirection] = useState<Direction>('both')
   const [signal, setSignal] = useState<Signal>('auto')
   const [facility, setFacility] = useState<FacilityKind>('park')
-  const [waterFacility, setWaterFacility] = useState<FacilityKind>('water')
-  const [roadOrigin, setRoadOrigin] = useState<Point | null>(null)
+  const [powerItem, setPowerChoice] = useState<PowerItem>('power')
+  const [waterItem, setWaterChoice] = useState<WaterItem>('water')
+  const [removeLine, setRemoveLine] = useState(false)
+  const [lineOrigin, setLineOrigin] = useState<Point | null>(null)
   const [estimate, setEstimate] = useState<{ cost?: number; valid: boolean } | null>(null)
   const [message, setMessage] = useState<Message | null>(null)
   const [zoom, setZoom] = useState(100)
@@ -86,7 +90,7 @@ export function useCity() {
   const canBuild = tool !== 'select' && tool !== 'terrain' && tool !== 'transit'
 
   const gesture = useRef<Gesture | null>(null)
-  const roadAnchor = useRef<Point | null>(null)
+  const lineAnchor = useRef<Point | null>(null)
   const preview = useRef<RenderPreview | undefined>(undefined)
   const effects = useRef<Demolition[]>([])
   const keys = useRef(new Set<string>())
@@ -110,8 +114,8 @@ export function useCity() {
   }
   function clearGesture() {
     endDrag()
-    roadAnchor.current = null
-    setRoadOrigin(null)
+    lineAnchor.current = null
+    setLineOrigin(null)
     clearPreview()
   }
   function toggleMoveMode() {
@@ -120,11 +124,23 @@ export function useCity() {
     setMoveMode(previous => !previous)
   }
   function chooseTool(next: Tool) {
+    if (next === 'terrain' && model.current!.state.map.layout === 'diorama') return
     clearGesture()
     setMoveMode(false)
+    setRemoveLine(false)
     setTool(next)
     setSelected(null)
     if (side === 'inspect') setSide(null)
+  }
+  function choosePowerItem(item: PowerItem) {
+    clearGesture()
+    setRemoveLine(false)
+    setPowerChoice(item)
+  }
+  function chooseWaterItem(item: WaterItem) {
+    clearGesture()
+    setRemoveLine(false)
+    setWaterChoice(item)
   }
   function toggleSide(next: Side) {
     setSide(current => current === next ? null : next)
@@ -270,7 +286,7 @@ export function useCity() {
       if (effects.current.length) effects.current = effects.current.filter(effect => time - effect.time < 850)
       render.draw(city.state, {
         overlay: state.overlay, tool: state.tool, preview: preview.current, selected: state.selected ?? undefined,
-        tutorialHint: tutorialHint.current, roadOrigin: roadAnchor.current ?? undefined,
+        tutorialHint: tutorialHint.current, lineOrigin: lineAnchor.current ?? undefined,
         vehicles: flow.cars, congestion: flow.congestion, demolitions: effects.current, now: time,
       })
       if (shownZoom !== render.zoomPercent) {
@@ -339,8 +355,13 @@ export function useCity() {
 
   const tileAt = (x: number, y: number) => renderer.current?.screenToTile(x, y)
   const options = { kind: roadKind, speed: roadSpeed, direction, signal }
-  const selectedFacility: FacilityKind = tool === 'power' ? 'power' : tool === 'water' ? waterFacility : facility
   const current = model.current
+  const modern = current.state.map.layout === 'diorama'
+  const utility: UtilityKind | undefined = modern
+    ? tool === 'power' && powerItem === 'powerLine' ? 'powerLine'
+      : tool === 'water' && waterItem === 'waterPipe' ? 'waterPipe' : undefined
+    : undefined
+  const selectedFacility: FacilityKind = tool === 'power' ? 'power' : tool === 'water' ? waterItem === 'sewage' ? 'sewage' : 'water' : facility
   const plotPoints = (point: Point, drag: BuildDrag | null) => {
     if (tool === 'zone' && zoneMode === 'brush') {
       if (drag) return Array.from(drag.points.values())
@@ -352,8 +373,13 @@ export function useCity() {
   }
 
   function updatePreview(point: Point, drag: BuildDrag | null) {
-    if (tool === 'road') {
-      const origin = roadAnchor.current ?? drag?.start ?? point
+    if (utility) {
+      const origin = lineAnchor.current ?? drag?.start ?? point
+      const plan = current.utilityLine(origin, point, utility, removeLine, false)
+      preview.current = { points: plan.points, valid: plan.ok, tool, origin, utility }
+      setEstimate({ cost: plan.cost, valid: plan.ok })
+    } else if (tool === 'road') {
+      const origin = lineAnchor.current ?? drag?.start ?? point
       const plan = current.roadLine(origin, point, options, false)
       const tile = current.state.map.tiles[point.y * current.state.map.width + point.x]
       const upgrade = roadMode === 'upgrade'
@@ -457,19 +483,22 @@ export function useCity() {
       return
     }
     const point = tileAt(event.clientX, event.clientY) ?? drag.last
-    if (tool === 'road') {
-      if (roadMode === 'upgrade') {
-        toast(current.editRoad(point, options))
-      } else if (roadAnchor.current || (drag.moved && !same(drag.start, point))) {
-        const result = current.roadLine(roadAnchor.current ?? drag.start, point, options)
+    if (utility && removeLine) {
+      toast(current.utilityLine(drag.start, point, utility, true))
+    } else if (tool === 'road' && roadMode === 'upgrade') {
+      toast(current.editRoad(point, options))
+    } else if (utility || tool === 'road') {
+      if (lineAnchor.current || (drag.moved && !same(drag.start, point))) {
+        const from = lineAnchor.current ?? drag.start
+        const result = utility ? current.utilityLine(from, point, utility) : current.roadLine(from, point, options)
         if (result.ok) {
-          roadAnchor.current = null
-          setRoadOrigin(null)
+          lineAnchor.current = null
+          setLineOrigin(null)
         }
         toast(result)
       } else {
-        roadAnchor.current = point
-        setRoadOrigin(point)
+        lineAnchor.current = point
+        setLineOrigin(point)
       }
     } else if (tool === 'zone') {
       if (zoneMode === 'brush') brushTo(drag.points, drag.last, point, brush)
@@ -520,7 +549,8 @@ export function useCity() {
     isExample, openExample, leaveExample,
     selected, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
-    facility, setFacility, waterFacility, setWaterFacility, selectedFacility, roadOrigin, estimate, message, zoom, grabbing,
+    facility, setFacility, selectedFacility, modern, powerItem, choosePowerItem, waterItem, chooseWaterItem,
+    utility, removeLine, setRemoveLine, lineOrigin, estimate, message, zoom, grabbing,
     canBuild, moveMode, toggleMoveMode,
     toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, showMapOverview, clearGesture,
     pointerDown, pointerMove, pointerUp, pointerCancel, pointerExit: () => { if (!gesture.current) clearPreview() },

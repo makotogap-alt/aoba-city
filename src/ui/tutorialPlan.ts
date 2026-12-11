@@ -1,6 +1,6 @@
 import { findEntrance, planBuilding } from '../sim/BuildingSystem'
 import { FACILITIES } from '../sim/config'
-import { inPlayable, tileAt } from '../sim/MapSystem'
+import { inPlayable, tileAt, watersideTiles } from '../sim/MapSystem'
 import { previewRoad } from '../sim/RoadSystem'
 import type { Building, FacilityKind, GameState, Point, Tile, TutorialHint, ZoneKind } from '../sim/types'
 
@@ -29,6 +29,7 @@ function same(point: Point, other?: Point) {
 export function firstBuilding(state: GameState, kind: Building['kind']): Building | undefined {
   return state.buildings.reduce<Building | undefined>((earliest, item) => {
     if (item.kind !== kind || !item.entrance || (earliest && earliest.readyAt <= item.readyAt)) return earliest
+    if (kind === 'water' && state.map.layout === 'diorama' && !watersideTiles(state.map, item).length) return earliest
     return item
   }, undefined)
 }
@@ -60,7 +61,8 @@ export function tutorialStage(
     housing,
     people,
     isReady(commercial),
-    isReady(power) && isReady(water) && observed.has('power') && observed.has('water'),
+    isReady(power) && isReady(water) && observed.has('power') && observed.has('water')
+      && (state.map.layout !== 'diorama' || (state.metrics.power > 0 && state.metrics.water > 0)),
     isReady(service) && observed.has('services'),
     observed.has('inspection') && observed.has('traffic'),
     observed.has('finance'),

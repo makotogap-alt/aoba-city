@@ -30,7 +30,9 @@ export function coveredFraction(services: ServiceIndex, kind: FacilityKind, poin
   return Math.min(1, capacity / Math.max(1, demand))
 }
 
-export function serviceCoverage(services: ServiceIndex, point: Point, demand: number, responseCoverage = 0): number {
-  const kinds = ['waste', 'school', 'fire', 'park'] as const
-  return (kinds.reduce((sum, kind) => sum + coveredFraction(services, kind, point, demand), responseCoverage)) / 6
+export function serviceCoverage(services: ServiceIndex, point: Point, demand: number, responseCoverage = 0,
+  garbage = coveredFraction(services, 'waste', point, demand),
+): number {
+  const kinds = ['school', 'fire', 'park'] as const
+  return kinds.reduce((sum, kind) => sum + coveredFraction(services, kind, point, demand), responseCoverage + garbage) / 6
 }

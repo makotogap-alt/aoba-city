@@ -1,5 +1,5 @@
 import { FACILITIES, ROADS, ZONES } from './config'
-import { parcelById } from './MapSystem'
+import { parcelById, unlockDiorama } from './MapSystem'
 import { emptyIncidentState } from './IncidentStatus'
 import type { ActionResult, GameState } from './types'
 
@@ -32,6 +32,8 @@ function coordinates(value: unknown, width: number, height: number): value is Fi
 
 function validTile(value: unknown): value is Fields {
   if (!object(value) || !member(MAP_TERRAIN, value.terrain) || !number(value.elevation) || !unit(value.forest)) return false
+  if ((value.powerLine !== undefined && value.powerLine !== true) || (value.waterPipe !== undefined && value.waterPipe !== true)
+    || (value.pollution !== undefined && !unit(value.pollution))) return false
   if (value.zone !== undefined && !ownKey(ZONES, value.zone)) return false
   if (value.density !== undefined && value.density !== 'auto' && !member(DENSITIES, value.density)) return false
   if (value.building !== undefined && !integer(value.building, 1)) return false
@@ -150,6 +152,7 @@ export function deserializeGame(data: string): GameState | null {
     if (!object(value) || value.version !== VERSION || !validState(value.state)) return null
     value.state.incidents ??= emptyIncidentState()
     value.state.expansionSavings ??= Math.max(0, value.state.history.reduce((sum, month) => sum + month.balance, 0))
+    unlockDiorama(value.state.map)
     return value.state
   } catch {
     return null

@@ -1,5 +1,5 @@
 import { FACILITIES, GAME_CONFIG, ZONE_CAPACITY, buildingLabel, isFacilityKind, isZoneKind } from './config'
-import { inPlayable, tileAt } from './MapSystem'
+import { inPlayable, tileAt, watersideTiles } from './MapSystem'
 import type { ActionResult, Building, BuildingKind, CityMap, Density, GameState, Point, ZoneKind } from './types'
 
 type BuiltDensity = Exclude<Density, 'auto'>
@@ -98,6 +98,9 @@ export function planBuilding(state: GameState, point: Point, kind: BuildingKind,
     if (!canCover(state, points, zoned ? zone : undefined)) continue
     preview = points
     buildable = true
+    if (kind === 'water' && state.map.layout === 'diorama' && !watersideTiles(state.map, footprint).length) {
+      return { ok: false, message: '取水・浄水場は海・川・湖に面した陸地に置いてください。', cost, points }
+    }
     const entrance = findEntrance(state.map, footprint)
     if (!entrance) continue
     if (state.funds < cost && cost > 0) return { ok: false, message: '建設資金が不足しています。', cost, points }

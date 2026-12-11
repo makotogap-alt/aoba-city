@@ -1,7 +1,7 @@
 import { INCIDENT_CONFIG } from './config'
 import { createBuildingIncidentReader } from './IncidentStatus'
 import { coveredFraction, createIncidentCoverageReader, serviceCoverage, servicesInOperation } from './PublicServiceSystem'
-import { utilityCoverage } from './UtilitySystem'
+import { utilityNetwork } from './UtilitySystem'
 import { tileAt } from './MapSystem'
 import type { GameState, Overlay, Point } from './types'
 
@@ -12,6 +12,7 @@ type IndicatorValues = Record<Indicator, number>
 export interface LocalEnvironment {
   air: number
   noise: number
+  soil: number
   waterPollution: number
   greenspace: number
   pollution: number
@@ -22,8 +23,10 @@ type IncidentIndicators = Pick<IndicatorValues, 'health' | 'crime'>
 const emptyIncidentIndicators: IncidentIndicators = { health: 0, crime: 0 }
 
 export function createIncidentIndicatorReader(state: GameState): (point: Point) => IncidentIndicators {
-  if (!state.incidents?.active.length && !Object.keys(state.incidents?.impacts ?? {}).length) return () => emptyIncidentIndicators
-  const { width, height } = state.map
+  const { map } = state
+  const modern = map.layout === 'diorama'
+  if (!modern && !state.incidents?.active.length && !Object.keys(state.incidents?.impacts ?? {}).length) return () => emptyIncidentIndicators
+  const { width, height } = map
   const readIncidents = createBuildingIncidentReader(state)
   const affected = new Map<number, IncidentIndicators>()
   for (const building of state.buildings) {
@@ -42,8 +45,16 @@ export function createIncidentIndicatorReader(state: GameState): (point: Point) 
       }
     }
   }
-  return point => point.x >= 0 && point.x < width && point.y >= 0 && point.y < height
-    ? affected.get(point.y * width + point.x) ?? emptyIncidentIndicators : emptyIncidentIndicators
+  const homes = new Set(state.buildings.filter(building => building.kind === 'residential' && building.occupants).map(building => building.id))
+  const { at } = utilityNetwork(state)
+  return point => {
+    const tile = tileAt(map, point)
+    if (!tile) return emptyIncidentIndicators
+    const incidents = affected.get(point.y * width + point.x) ?? emptyIncidentIndicators
+    if (!modern || tile.building === undefined || !homes.has(tile.building)) return incidents
+    const exposure = clamp((tile.pollution ?? 0) * .75 + at(point).waterContamination * .85)
+    return { health: Math.max(incidents.health, exposure), crime: incidents.crime }
+  }
 }
 
 export function localEnvironment(state: GameState, point: Point, congestion: number | ReadonlyMap<number, number> = 0): LocalEnvironment {
@@ -64,7 +75,7 @@ export function localEnvironment(state: GameState, point: Point, congestion: num
       const dx = x - point.x
       const tile = tiles[index]
       const weight = 1 / (1 + dx * dx + dy * dy)
-      if (tile.zone === 'industrial' && tile.building !== undefined) {
+      if (tile.zone === 'industrial' && tile.building !== undefined && state.map.layout !== 'diorama') {
         air += 0.115 * weight
         noise += 0.07 * weight
         waterPollution += 0.08 * weight
@@ -76,12 +87,16 @@ export function localEnvironment(state: GameState, point: Point, congestion: num
         noise += ((avenue ? 0.050 : 0.022) + roadCongestion * 0.023) * weight
       }
       if (!tile.road && tile.building === undefined) greenspace += tile.forest * 0.11 * weight
-      if (tile.terrain === 'water') water += 0.12 * weight
+      if (tile.terrain === 'water') {
+        water += 0.12 * weight
+        waterPollution += (tile.pollution ?? 0) * .22 * weight
+      }
     }
   }
-  const pollution = clamp(air * 0.68 + noise * 0.32 + waterPollution * clamp(water) * 0.7)
+  const soil = tileAt(state.map, point)?.pollution ?? 0
+  const pollution = clamp(air * .68 + noise * .32 + soil * .82 + waterPollution * clamp(water) * .7)
   return {
-    air: clamp(air), noise: clamp(noise), waterPollution: clamp(waterPollution * water),
+    air: clamp(air), noise: clamp(noise), soil, waterPollution: clamp(waterPollution * water),
     greenspace: clamp(greenspace), pollution,
     value: clamp(0.34 + greenspace * 0.4 + water * 0.22 - pollution * 0.5),
   }
@@ -94,11 +109,12 @@ export function createTileIndicatorReader(state: GameState, congestion?: Readonl
   const policeCoverage = createIncidentCoverageReader(state, 'police')
   const byId = new Map(state.buildings.map((building) => [building.id, building]))
   const population = state.metrics.population
+  const { at } = utilityNetwork(state)
   return (point) => {
     const traffic = congestion?.get(point.y * state.map.width + point.x) ?? 0
     const environment = localEnvironment(state, point, congestion)
-    const utility = utilityCoverage(services, point, population + state.metrics.jobs * 0.48)
-    const service = serviceCoverage(services, point, population, hospitalCoverage(point) + policeCoverage(point))
+    const utility = at(point)
+    const service = serviceCoverage(services, point, population, hospitalCoverage(point) + policeCoverage(point), utility.garbage)
     const park = coveredFraction(services, 'park', point, population)
     const tile = tileAt(state.map, point)
     const building = tile?.building !== undefined ? byId.get(tile.building) : undefined

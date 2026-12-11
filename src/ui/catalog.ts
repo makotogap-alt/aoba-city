@@ -22,9 +22,9 @@ export const zoneKinds = ['residential', 'commercial', 'industrial'] as const
 export const overlays: { id: Overlay; title: string; icon: LucideIcon; caption?: string }[] = [
   { id: 'none', title: '標準', icon: MapIcon },
   { id: 'traffic', title: '交通量', icon: CarFront, caption: '交通量　少 → 多' },
-  { id: 'power', title: '電力', icon: Zap, caption: '電力の供給　低 → 高' },
-  { id: 'water', title: '水道', icon: Droplets, caption: '水の供給　低 → 高' },
-  { id: 'pollution', title: '汚染', icon: Wind, caption: '汚染濃度　低 → 高' },
+  { id: 'power', title: '電力', icon: Zap, caption: '実線は通電、点線は電源なし' },
+  { id: 'water', title: '水道', icon: Droplets, caption: '実線は通水、紫は供給水に汚染あり' },
+  { id: 'pollution', title: '汚染', icon: Wind, caption: '赤は土壌汚染、紫は水質汚染' },
   { id: 'value', title: '地価', icon: MapPin, caption: '地価　低 → 高' },
   { id: 'happiness', title: '幸福度', icon: Smile, caption: '幸福度　低 → 高' },
   { id: 'density', title: '人口密度', icon: ChartNoAxesColumnIncreasing, caption: '人口密度　低 → 高' },

@@ -67,6 +67,7 @@ export function CivicPanel({ city }: { city: CityController }) {
       {counts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{number(value)}<small> {topic.unit}</small></dd></div>)}
     </dl>
     <p className="panel-copy">{topic.effect} 外部道路につながる地区は市外の施設も利用できます。</p>
+    {city.modern && kind === 'medical' && <p className="panel-copy">土壌や供給水の汚染が進むと病気が増えます。病院に電気と水をつなぐと、より多くの患者に対応できます。</p>}
     {totals.recentUnresolved > 0 && <p className="civic-availability">対応できなかったケース（30日間） <strong>{number(totals.recentUnresolved)} {topic.unit}</strong></p>}
     {totals.localCapacity > 0 && <p className="civic-availability">市内の空き枠 <strong>{number(totals.localAvailable)} / {number(totals.localCapacity)} {topic.unit}</strong></p>}
     <CivicLocations city={city} kind={kind} />

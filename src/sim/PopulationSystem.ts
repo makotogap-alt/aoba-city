@@ -3,7 +3,7 @@ import { GAME_CONFIG, INCIDENT_CONFIG } from './config'
 import { localEnvironment } from './EnvironmentSystem'
 import { createBuildingIncidentReader } from './IncidentStatus'
 import { coveredFraction, createIncidentCoverageReader, serviceCoverage, servicesInOperation } from './PublicServiceSystem'
-import { utilityCoverage } from './UtilitySystem'
+import { utilityNetwork } from './UtilitySystem'
 import type { Building, GameState } from './types'
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value))
@@ -15,6 +15,8 @@ function open(building: Building, state: GameState): boolean {
 
 export function migrate(state: GameState, congestion: number): void {
   const readIncidents = createBuildingIncidentReader(state)
+  const modern = state.map.layout === 'diorama'
+  const utility = utilityNetwork(state)
   const jobs = state.buildings.reduce((total, building) => {
     if ((building.kind === 'commercial' || building.kind === 'industrial') && open(building, state)) return total + building.capacity
     return total
@@ -43,6 +45,11 @@ export function migrate(state: GameState, congestion: number): void {
         const occupancy = clamp(localWork + exports - (state.taxes[building.kind] - 10) * 0.018 - congestion * 0.13
           - incidents.safetyImpact * effects.crimeBusinessActivity)
         target = Math.round(building.capacity * occupancy)
+      }
+      if (modern) {
+        const { power, water, waterContamination } = utility.at(building)
+        const service = .40 + .29 * power + .31 * water * (1 - .35 * waterContamination)
+        target = Math.round(target * service)
       }
     }
     const difference = target - building.occupants
@@ -82,14 +89,15 @@ export function populationMetrics(state: GameState, congestion: number) {
   let education = 0
   let power = 0
   let water = 0
-  const utilityDemand = population + jobs * 0.48
-  const scarcity = clamp((population - GAME_CONFIG.exemptUtilityPopulation) / 140)
+  const modern = state.map.layout === 'diorama'
+  const scarcity = clamp((population - GAME_CONFIG.exemptUtilityPopulation) / 140, modern ? .20 : 0)
+  const { at } = utilityNetwork(state)
   for (const building of state.buildings) {
     if (building.kind !== 'residential' || building.occupants < 1 || building.scenic) continue
     const point = { x: building.x, y: building.y }
     const local = localEnvironment(state, point, congestion)
-    const utilities = utilityCoverage(services, point, utilityDemand)
-    const convenience = serviceCoverage(services, point, population, hospitalCoverage(point) + policeCoverage(point))
+    const utilities = at(point)
+    const convenience = serviceCoverage(services, point, population, hospitalCoverage(point) + policeCoverage(point), utilities.garbage)
     const park = coveredFraction(services, 'park', point, population)
     const schooling = coveredFraction(services, 'school', point, population)
     const shortfall = 1 - (utilities.power + utilities.water) / 2
@@ -97,7 +105,8 @@ export function populationMetrics(state: GameState, congestion: number) {
     const incidents = readIncidents(building.id, residents)
     comfort += residents * (72 + convenience * 9 + park * 7 + local.value * 8 - local.pollution * 27 - scarcity * shortfall * 19
       - incidents.healthImpact * effects.illnessHappiness - incidents.safetyImpact * effects.crimeHappiness)
-    health += residents * (78 - local.pollution * 30 - scarcity * (2 - utilities.water - utilities.sewage) * 10
+    const sanitation = modern ? (1 - utilities.garbage) * scarcity * 8 + utilities.waterContamination * 33 : 0
+    health += residents * (78 - local.pollution * 30 - scarcity * (2 - utilities.water - utilities.sewage) * 10 - sanitation
       - incidents.healthImpact * effects.illnessHealthIndex)
     education += residents * (44 + schooling * 46)
     power += residents * utilities.power

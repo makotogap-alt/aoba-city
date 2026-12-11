@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp, Leaf, X } from 'lucide-react'
 import { FACILITIES, GAME_CONFIG, ZONES } from '../sim/config'
 import { tileAt } from '../sim/MapSystem'
 import { hasSave } from '../sim/SaveSystem'
+import { utilityNetwork } from '../sim/UtilitySystem'
 import type { Building, FacilityKind, GameState, TutorialHint, ZoneKind } from '../sim/types'
 import { currency } from './catalog'
 import { firstBuilding, firstService, hasDevelopableZone, tutorialStage, tutorialStages, tutorialTarget } from './tutorialPlan'
@@ -79,8 +80,8 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
   const roadTool = city.tool === 'road' && city.roadMode === 'build' && city.roadKind === 'street'
   const zoneTool = (kind: ZoneKind) => city.tool === 'zone' && city.zoneKind === kind && city.zoneMode !== 'building' &&
     (city.density === 'auto' || city.density === 'low')
-  const facilityTool = neededFacility === 'power' ? city.tool === 'power'
-    : neededFacility === 'water' ? city.tool === 'water' && city.waterFacility === 'water'
+  const facilityTool = neededFacility === 'power' ? city.tool === 'power' && (!city.modern || city.powerItem === 'power')
+    : neededFacility === 'water' ? city.tool === 'water' && city.waterItem === 'water'
     : neededFacility === 'park' && city.tool === 'facility' && city.facility === 'park'
   const marker = city.tool === 'select' || (stage === 'road' && roadTool) ||
     (target?.kind === 'zone' && zoneTool(target.zone)) || facilityTool ? target : undefined
@@ -151,7 +152,8 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
       title, detail: instructions, label: facilityTool && target ? `${spec.label}の目印へ移動` : `${spec.label}ツールを開く`,
       action: () => {
         city.chooseTool(kind === 'power' ? 'power' : kind === 'water' ? 'water' : 'facility')
-        if (kind === 'water') city.setWaterFacility('water')
+        if (kind === 'power') city.choosePowerItem('power')
+        if (kind === 'water') city.chooseWaterItem('water')
         if (kind === 'park') city.setFacility('park')
         city.setOverlay('none')
         showTarget()
@@ -210,10 +212,35 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
       const days = Math.max(remainingDays(power, day) ?? 0, remainingDays(water, day) ?? 0)
       const view = observed.has('power') ? 'water' : 'power'
       const viewName = view === 'power' ? '電力' : '水道'
-      step = neededFacility
-        ? facilityStep(neededFacility, title, neededFacility === 'power' ? '発電所の次に浄水場を置きます。' : '完成すると、周辺の街に水を供給します。')
-        : days > 0 ? waitStep(title, `発電所と浄水場を配置しました。両方の完成まであと ${days} 日です。`, days)
-          : { title, detail: `情報表示の「${viewName}」で、建物に供給が届く場所を確認します。`, label: `${viewName}の供給範囲を見る`, action: () => city.setOverlay(view) }
+      const { at } = utilityNetwork(state)
+      if (neededFacility) {
+        step = facilityStep(neededFacility, title, neededFacility === 'power' ? '発電所の次に、水辺に取水・浄水場を置きます。'
+          : city.modern ? '海・川・湖に面した陸地と道路が必要です。' : '完成すると、周辺の街に水を供給します。')
+      } else if (days > 0) {
+        step = waitStep(title, `発電所と取水・浄水場の完成まであと ${days} 日です。`, days)
+      } else if (city.modern && power && water && (!state.metrics.power || !at(water).power)) {
+        step = {
+          title, detail: '「電線」を選び、発電所から住宅のそばと取水・浄水場の両方へつなぎます。',
+          label: '電線を引く', action: () => {
+            city.chooseTool('power')
+            city.choosePowerItem('powerLine')
+            city.setOverlay('power')
+            city.cameraCenter({ x: power.x + power.width / 2, y: power.y + power.height / 2 })
+          },
+        }
+      } else if (city.modern && water && !state.metrics.water) {
+        step = {
+          title, detail: '「水道管」を選び、取水・浄水場から住宅のそばまでつなぎます。道路の下にも敷設できます。',
+          label: '水道管を敷く', action: () => {
+            city.chooseTool('water')
+            city.chooseWaterItem('waterPipe')
+            city.setOverlay('water')
+            city.cameraCenter({ x: water.x + water.width / 2, y: water.y + water.height / 2 })
+          },
+        }
+      } else {
+        step = { title, detail: `情報表示の「${viewName}」で、建物に供給が届く場所を確認します。`, label: `${viewName}の供給範囲を見る`, action: () => city.setOverlay(view) }
+      }
       break
     }
     case 'services': {

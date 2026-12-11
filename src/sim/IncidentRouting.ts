@@ -2,6 +2,7 @@ import { findEntrance, isReady, planBuilding } from './BuildingSystem'
 import { FACILITIES, INCIDENT_CONFIG } from './config'
 import { inBounds, tileAt } from './MapSystem'
 import { allowsRoadDirection, ROAD_DIRECTIONS, roadNeighbors } from './RoadSystem'
+import { utilityNetwork } from './UtilitySystem'
 import type { Building, CityMap, GameState, IncidentFacilityKind, IncidentKind, Point } from './types'
 
 interface Network {
@@ -23,7 +24,9 @@ export function incidentFacility(kind: IncidentKind): IncidentFacilityKind {
 export function incidentFacilityCapacity(state: GameState, building: Building): number {
   if (building.kind !== 'hospital' && building.kind !== 'police') return 0
   if (!isReady(building, state.day) || !building.entrance || !tileAt(state.map, building.entrance)?.road) return 0
-  return Math.round(INCIDENT_CONFIG.local[building.kind].capacity * building.condition)
+  const utilities = building.kind === 'hospital' && state.map.layout === 'diorama' ? utilityNetwork(state).at(building) : undefined
+  const operation = utilities ? .40 + .60 * Math.min(utilities.power, utilities.water) : 1
+  return Math.round(INCIDENT_CONFIG.local[building.kind].capacity * building.condition * operation)
 }
 
 function cell(map: CityMap, point: Point): number {
