@@ -272,6 +272,18 @@ function seedLine(map: CityMap, waypoints: readonly Point[], surface: 'street' |
 }
 
 export function seedRoads(map: CityMap): void {
+  if (map.layout === 'diorama') {
+    const junction = { x: 23, y: 49 }
+    seedLine(map, [
+      { x: 28, y: 0 }, { x: 26, y: 16 }, { x: 21, y: 31 }, { x: 23, y: 39 },
+      junction, { x: 23, y: 56 }, { x: 27, y: 63 }, { x: 28, y: 76 }, { x: 31, y: 89 },
+      { x: 31, y: map.height - 1 },
+    ], 'avenue')
+    const connection = { x: 27, y: junction.y }
+    seedLine(map, [junction, connection], 'street')
+    map.startingConnection = connection
+    return
+  }
   const junction = { x: 19, y: 25 }
   seedLine(map, [
     { x: 22, y: 0 }, { x: 22, y: 11 }, { x: junction.x, y: 16 },

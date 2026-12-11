@@ -1,6 +1,7 @@
 import { sampleTerrain } from '../sim/MapSystem'
 import type { CityMap, Point } from '../sim/types'
 export const SEA_COLOR = '#559eb7'
+export const TABLE_COLOR = '#d9e2d6'
 
 type Edge = [number, number]
 type Field = (x: number, y: number) => number
@@ -159,22 +160,32 @@ function paintWater(ctx: CanvasRenderingContext2D, { width, height }: TerrainSiz
   }
 }
 
-function paintLand(ctx: CanvasRenderingContext2D, { width, height }: TerrainSize, sample: TerrainSampler, margin: number) {
+function paintLand(ctx: CanvasRenderingContext2D, { width, height }: TerrainSize, sample: TerrainSampler, margin: number, diorama: boolean) {
   const elevation: Field = (x, y) => sample(x, y).elevation
   const land = contour(width, height, elevation, 0)
   ctx.save()
   ctx.translate(0.16, 0.22)
   fillContour(ctx, land, '#2867755e')
   ctx.restore()
-  fillContour(ctx, contour(width, height, elevation, -0.065), '#c7e6df')
+  fillContour(ctx, contour(width, height, elevation, -0.065), diorama ? '#e8dfb4' : '#c7e6df')
 
   const base = ctx.createLinearGradient(0, 0, width, height)
-  base.addColorStop(0, '#bbe0da')
-  base.addColorStop(1, '#8fc6c4')
+  base.addColorStop(0, diorama ? '#d5e2b0' : '#bbe0da')
+  base.addColorStop(1, diorama ? '#adc89c' : '#8fc6c4')
   fillContour(ctx, land, base)
 
   ctx.save()
   ctx.clip(land, 'evenodd')
+  if (diorama) {
+    const woods: Field = (x, y) => sample(x, y).forest
+    fillContour(ctx, contour(width, height, elevation, 0.76), '#a2bc882a')
+    fillContour(ctx, contour(width, height, woods, 0.48), '#61987421')
+    fillContour(ctx, contour(width, height, woods, 0.58), '#51896030')
+    fillContour(ctx, contour(width, height, woods, 0.68), '#4a7e5633')
+    ctx.restore()
+    return
+  }
+
   ctx.beginPath()
   for (let x = margin % 6; x < width; x += 6) {
     ctx.moveTo(x, 0)
@@ -199,16 +210,57 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, map: CityMap, seed: n
     const column = x * 2 + 1
     const row = y * 2 + 1
     if (!Number.isInteger(column) || !Number.isInteger(row) || column < 0 || column >= columns || row < 0 || row >= rows) {
-      return sampleTerrain(seed, x - margin, y - margin)
+      return sampleTerrain(seed, x - margin, y - margin, map.layout)
     }
     const key = row * columns + column
-    return samples[key] ??= sampleTerrain(seed, x - margin, y - margin)
+    return samples[key] ??= sampleTerrain(seed, x - margin, y - margin, map.layout)
   }
   const depth = shorelineDistance(area.width, area.height, (x, y) => sample(x, y).elevation)
   ctx.save()
   ctx.translate(-margin, -margin)
   paintWater(ctx, area, depth)
-  paintLand(ctx, area, sample, margin)
+  paintLand(ctx, area, sample, margin, map.layout === 'diorama')
+  ctx.restore()
+}
+
+export function drawMapTray(ctx: CanvasRenderingContext2D, { width, height }: TerrainSize, drop: Point) {
+  const rim = 0.65
+  const left = -rim
+  const right = width + rim
+  const top = -rim
+  const bottom = height + rim
+  ctx.save()
+
+  // Several translucent shapes give the board a soft cast shadow without a per-frame blur.
+  for (const [spread, color] of [[1.5, '#2f443406'], [0.94, '#2f44340d'], [0.42, '#2f44341a']] as const) {
+    ctx.fillStyle = color
+    ctx.fillRect(left + drop.x - spread, top + drop.y - spread, width + 2 * (rim + spread), height + 2 * (rim + spread))
+  }
+
+  const side = drop.x < 0 ? left : right
+  ctx.fillStyle = '#839a86'
+  ctx.beginPath()
+  ctx.moveTo(side, top)
+  ctx.lineTo(side + drop.x, top + drop.y)
+  ctx.lineTo(side + drop.x, bottom + drop.y)
+  ctx.lineTo(side, bottom)
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.fillStyle = '#6f8979'
+  ctx.beginPath()
+  ctx.moveTo(left, bottom)
+  ctx.lineTo(left + drop.x, bottom + drop.y)
+  ctx.lineTo(right + drop.x, bottom + drop.y)
+  ctx.lineTo(right, bottom)
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.fillStyle = '#f1eed6'
+  ctx.strokeStyle = '#728c79'
+  ctx.lineWidth = 0.12
+  ctx.fillRect(left, top, width + rim * 2, height + rim * 2)
+  ctx.strokeRect(left, top, width + rim * 2, height + rim * 2)
   ctx.restore()
 }
 
@@ -326,7 +378,7 @@ export function drawFlora(ctx: CanvasRenderingContext2D, map: CityMap, seed: num
       const nearRoad = isSettled(map, x - 1, y) || isSettled(map, x + 1, y) ||
         isSettled(map, x, y - 1) || isSettled(map, x, y + 1)
       if (tile.elevation < 1.12) {
-        if (!nearRoad && random < 0.055 && sampleTerrain(seed, px, py).elevation > 0.24) {
+        if (!nearRoad && random < 0.055 && sampleTerrain(seed, px, py, map.layout).elevation > 0.24) {
           drawRock(ctx, px, py, 0.087 + size * 0.15)
           if (size > 0.68) drawRock(ctx, px - 0.22, py + 0.15, 0.075)
         }

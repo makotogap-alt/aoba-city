@@ -194,13 +194,17 @@ export function useCity() {
     }
   }
   const newCity = (seed: number) => replaceCity(new GameSystem(seed))
-  const cameraCenter = (point: Point) => renderer.current?.setCamera(point)
+  const cameraCenter = (point: Point) => renderer.current?.focus(point)
   const zoomBy = (factor: number, x?: number, y?: number) => {
     renderer.current?.zoomBy(factor, x, y)
     setZoom(renderer.current?.zoomPercent ?? 100)
   }
   const resetCamera = () => {
     renderer.current?.resetCamera(model.current!.state)
+    setZoom(renderer.current?.zoomPercent ?? 100)
+  }
+  const showMapOverview = () => {
+    renderer.current?.showOverview()
     setZoom(renderer.current?.zoomPercent ?? 100)
   }
 
@@ -475,7 +479,7 @@ export function useCity() {
     selected, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
     facility, setFacility, waterFacility, setWaterFacility, roadOrigin, estimate, message, zoom, grabbing,
-    toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, clearGesture,
+    toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, showMapOverview, clearGesture,
     pointerDown, pointerMove, pointerUp, pointerExit: () => { if (!gesture.current) clearPreview() },
   }
 }

@@ -47,7 +47,7 @@ function addHarbor(city: GameSystem) {
 }
 
 export function createExampleCity(): GameSystem {
-  const city = new GameSystem()
+  const city = new GameSystem(undefined, 'coastal')
   city.state.funds = 120_000
   city.renameCity('青羽市・湾岸地区')
   city.state.map.center = { x: 31, y: 24 }

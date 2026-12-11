@@ -163,11 +163,9 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
   switch (stage) {
     case 'road': {
       const first = target?.kind === 'road' ? target.points[0] : undefined
-      const entry = state.map.startingConnection
-      const fromEntry = entry && first && entry.x === first.x && entry.y === first.y
       step = {
         title: '最初の道路を敷く',
-        detail: first ? `${fromEntry ? '幹線の接続口' : '黄色い丸印'}から、黄色い線の先端までドラッグします。`
+        detail: first ? '地図上の黄色い丸印から、点線の先までドラッグします。'
           : '一般道路を選び、空いている陸地に道路を敷きます。既存の道があれば、そこから延ばしましょう。',
         label: roadTool && target ? '道路の目印へ移動' : '道路ツールを開く',
         action: () => {

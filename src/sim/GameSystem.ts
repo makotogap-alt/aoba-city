@@ -8,7 +8,7 @@ import { migrate } from './PopulationSystem'
 import { buildRoad, previewRoad, removeRoad, seedRoads } from './RoadSystem'
 import { startsNewMonth } from './TimeSystem'
 import { growZones, paintZones } from './ZoneSystem'
-import type { ActionResult, Building, BuildingKind, Density, GameState, Metrics, Point, RoadOptions, ZoneKind } from './types'
+import type { ActionResult, Building, BuildingKind, Density, GameState, MapLayout, Metrics, Point, RoadOptions, ZoneKind } from './types'
 
 const INITIAL_METRICS: Metrics = {
   population: 0, housing: 0, jobs: 0, employed: 0, unemployed: 0, households: 0,
@@ -17,8 +17,8 @@ const INITIAL_METRICS: Metrics = {
   demand: { residential: 0.78, commercial: 0.48, industrial: 0.56 },
 }
 
-function createState(seed: number): GameState {
-  const map = generateMap(seed)
+function createState(seed: number, layout: MapLayout): GameState {
+  const map = generateMap(seed, layout)
   seedRoads(map)
   const tax = GAME_CONFIG.initialTaxRate
   const state: GameState = {
@@ -42,8 +42,8 @@ export class GameSystem {
   state: GameState
   private congestion = 0
 
-  constructor(seed: number = GAME_CONFIG.initialSeed) {
-    this.state = createState(seed >>> 0)
+  constructor(seed: number = GAME_CONFIG.initialSeed, layout: MapLayout = 'diorama') {
+    this.state = createState(seed >>> 0, layout)
   }
 
   advance(days = 1, congestion = this.congestion): void {
@@ -138,7 +138,6 @@ export class GameSystem {
     this.state.funds -= cost
     this.state.expansionSavings = expansionSavings - cost
     this.state.revision++
-    this.state.terrainRevision++
     return { ok: true, message: `区画 ${parcel.id} を購入しました。道路を延ばして開発できます。`, cost }
   }
 

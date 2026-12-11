@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { availableParcels, ownedParcels } from '../sim/MapSystem'
+import { availableParcels, ownedParcels, parcelCount } from '../sim/MapSystem'
 import { Brush, Building2, ChevronRight, Construction, Layers3, MapPinned, MousePointer2, Route, SquareDashed, Workflow, X } from 'lucide-react'
 import { DENSITIES, FACILITIES, INCIDENT_CONFIG, ROADS, ZONES } from '../sim/config'
 import type { Density, FacilityKind, RoadKind } from '../sim/types'
@@ -94,7 +94,7 @@ function LandPanel({ city }: { city: CityController }) {
   return <>
     <p className="panel-copy">月の黒字を積み立て、街に隣接する区画を一つずつ購入できます。</p>
     <dl className="facility-details">
-      <div><dt>所有区画</dt><dd>{ownedParcels(map).length} 区画</dd></div>
+      <div><dt>所有区画</dt><dd>{ownedParcels(map).length} / {parcelCount(map)} 区画</dd></div>
       <div><dt>黒字の積み立て</dt><dd>{currency(expansionSavings)}</dd></div>
     </dl>
     <div className="land-parcel-list" aria-label="購入できる区画">

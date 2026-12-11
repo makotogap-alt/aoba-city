@@ -29,6 +29,13 @@ export function projectPoint({ a, b, c, d }: Projection, { x, y }: Point): Point
   return { x: a * x + c * y, y: b * x + d * y }
 }
 
+/** Scale per world cell that fits the projected rectangle in the given screen area. */
+export function fitScale({ a, b, c, d }: Projection, width: number, height: number, screenWidth: number, screenHeight: number): number {
+  const projectedWidth = Math.abs(a) * width + Math.abs(c) * height
+  const projectedHeight = Math.abs(b) * width + Math.abs(d) * height
+  return Math.min(screenWidth / projectedWidth, screenHeight / projectedHeight)
+}
+
 export function unprojectPoint({ a, b, c, d }: Projection, { x, y }: Point): Point {
   const determinant = a * d - b * c
   return { x: (d * x - c * y) / determinant, y: (a * y - b * x) / determinant }

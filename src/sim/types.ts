@@ -51,9 +51,12 @@ export interface Building {
   entrance?: Point
   scenic?: boolean
 }
+export type MapLayout = 'coastal' | 'diorama'
+
 export interface CityMap {
   width: number
   height: number
+  layout?: MapLayout
   tiles: Tile[]
   playable: Bounds
   purchasedParcels?: string[]

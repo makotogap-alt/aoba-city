@@ -183,6 +183,9 @@ h2, h3, p, dl, dd, ol { margin: 0; }
 .overlay-legend.traffic i, .overlay-legend.pollution i { background: linear-gradient(90deg, #6eb795, #e2bf5b, #cf7060); }
 .overlay-legend.power i, .overlay-legend.water i { background: linear-gradient(90deg, #ebebc9, #6c9fb1); }
 .minimap { padding: 6px; border-radius: 13px; }
+.map-overview { width: 100%; display: flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 5px; margin-bottom: 3px; border-radius: 7px; text-align: left; font-size: .8125rem; font-weight: 720; color: #345b51; }
+.map-overview:hover { background: #e8f0e4; }
+.map-overview span { margin-left: auto; font-size: .75rem; color: #486871; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .minimap-area { position: relative; width: 100%; display: block; cursor: crosshair; border-radius: 8px; overflow: hidden; background: #94cbd0; }
 .minimap-area canvas { width: 100%; height: auto; display: block; }
 .compass-mark { position: absolute; right: 6px; top: 5px; display: grid; justify-items: center; gap: 1px; color: #365e52; filter: drop-shadow(0 1px 1px #f6f9e8b0); }

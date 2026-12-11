@@ -1,8 +1,8 @@
-import type { Bounds, CityMap, Point, Terrain, Tile } from './types'
+import type { Bounds, CityMap, MapLayout, Point, Terrain, Tile } from './types'
 
-const MAP_WIDTH = 80
-const MAP_HEIGHT = 62
-const PARCEL_SIZE = 16
+const DIORAMA_SIZE = 100
+const DISTRICT_SIZE = 20
+const COASTAL_PARCEL_SIZE = 16
 const SAND_LINE = 1.2
 const FOREST_LINE = 0.51
 
@@ -52,7 +52,7 @@ function ellipse(x: number, y: number, cx: number, cy: number, rx: number, ry: n
   return (1 - Math.sqrt(dx * dx + dy * dy)) * Math.min(rx, ry)
 }
 
-export function sampleTerrain(seed: number, x: number, y: number): TerrainSample {
+function sampleCoastalTerrain(seed: number, x: number, y: number): TerrainSample {
   const variation = hash(seed, 13, 71) * 2 - 1
   const fine = noise(seed, x, y, 3) - 0.5
   const broad = noise(seed + 4, x, y, 13) - 0.5
@@ -82,25 +82,77 @@ export function sampleTerrain(seed: number, x: number, y: number): TerrainSample
     + 0.19 * bump(x, 13, 15) * bump(y, 52, 10)
     + 0.18 * bump(x, 72, 11)
   const clearance = 0.18 * bump(x, 29, 7) * bump(y, 25, 6)
-  const forest = Math.max(0, Math.min(1, 0.36 + outskirts - clearance + broad * 0.62 + fine * 0.29))
-  const terrain: Terrain = elevation <= 0 ? 'water' : elevation < SAND_LINE ? 'sand' : forest > FOREST_LINE ? 'forest' : 'grass'
+  return terrainSample(elevation, 0.36 + outskirts - clearance + broad * 0.62 + fine * 0.29)
+}
 
+function lakePosition(variation: number) {
+  return { x: 15 + variation * 2, y: 25 + variation * 1.6 }
+}
+
+function dioramaRiverY(x: number, variation: number) {
+  return 70.5 + 3.9 * Math.sin((x + 3) * 0.115) + 1.9 * Math.sin(x * 0.233)
+    - 2.1 * bump(x, 59, 8) + 1.8 * bump(x, 76, 10) + variation * 0.75
+}
+
+function sampleDioramaTerrain(seed: number, x: number, y: number): TerrainSample {
+  const variation = hash(seed, 13, 71) * 2 - 1
+  const fine = noise(seed, x, y, 3) - 0.5
+  const broad = noise(seed + 4, x, y, 13) - 0.5
+  // A broad inland plain meets the river to the south and the bay to the east.
+  const shore = 83 + 4.6 * Math.cos((y - 7) * 0.115) - 12.5 * bump(y, 55, 10)
+    + 4.9 * bump(y, 84, 7) + variation * 2.8 + broad * 3.2 + fine * 1.1 - x
+  const riverWidth = 1.7 + 1.35 * bump(x, 73, 13) + fine * 0.65
+  const river = Math.abs(y - dioramaRiverY(x, variation) - broad * 1.6) - riverWidth
+  const lake = lakePosition(variation)
+  const westernLake = ellipse(x + broad * 2.2, y + fine * 1.6, lake.x, lake.y, 7.6 + variation, 5.3)
+  const southernPond = ellipse(x + fine * 1.8, y + broad * 1.8, 56 - variation * 2, 89, 5.6, 3.4)
+  const island = ellipse(x + broad * 3, y + fine * 1.6, 91 + variation * 1.7, 37 + variation * 3, 5.6, 8.4)
+  const shoal = ellipse(x + fine * 1.7, y + broad * 2, 89, 61 - variation * 2, 4.2, 2.7)
+  const elevation = Math.max(Math.min(shore, river, -westernLake, -southernPond), island, shoal)
+
+  const woods = 0.33 * bump(x, 9, 10) * bump(y, 49, 26)
+    + 0.28 * bump(x, 40, 20) * bump(y, 13, 10)
+    + 0.24 * bump(x, 17, 15) * bump(y, 89, 11)
+    + 0.24 * bump(x, 66, 11) * bump(y, 32, 15)
+  const meadow = 0.19 * bump(x, 31, 10) * bump(y, 50, 9)
+  return terrainSample(elevation, 0.36 + woods - meadow + broad * 0.60 + fine * 0.23)
+}
+
+function terrainSample(elevation: number, cover: number): TerrainSample {
+  const forest = Math.max(0, Math.min(1, cover))
+  const terrain: Terrain = elevation <= 0 ? 'water' : elevation < SAND_LINE ? 'sand' : forest > FOREST_LINE ? 'forest' : 'grass'
   return { terrain, elevation, forest }
 }
 
-export function generateMap(seed: number): CityMap {
-  const tiles = Array.from({ length: MAP_WIDTH * MAP_HEIGHT }, (_, index) =>
-    sampleTerrain(seed, index % MAP_WIDTH + 0.5, Math.floor(index / MAP_WIDTH) + 0.5),
+export function sampleTerrain(seed: number, x: number, y: number, layout: MapLayout = 'coastal'): TerrainSample {
+  return layout === 'diorama' ? sampleDioramaTerrain(seed, x, y) : sampleCoastalTerrain(seed, x, y)
+}
+
+export function generateMap(seed: number, layout: MapLayout = 'diorama'): CityMap {
+  const diorama = layout === 'diorama'
+  const width = diorama ? DIORAMA_SIZE : 80
+  const height = diorama ? DIORAMA_SIZE : 62
+  const tiles = Array.from({ length: width * height }, (_, index) =>
+    sampleTerrain(seed, index % width + 0.5, Math.floor(index / width) + 0.5, layout),
   )
+  const variation = hash(seed, 13, 71) * 2 - 1
 
   return {
-    width: MAP_WIDTH,
-    height: MAP_HEIGHT,
+    width,
+    height,
+    layout,
     tiles,
-    playable: { x: 17, y: 18, width: 16, height: 16 },
+    playable: diorama
+      ? { x: DISTRICT_SIZE, y: DISTRICT_SIZE * 2, width: DISTRICT_SIZE, height: DISTRICT_SIZE }
+      : { x: 17, y: 18, width: COASTAL_PARCEL_SIZE, height: COASTAL_PARCEL_SIZE },
     purchasedParcels: [],
-    center: { x: 25, y: 26 },
-    landmarks: [
+    center: diorama ? { x: 30, y: 50 } : { x: 25, y: 26 },
+    landmarks: diorama ? [
+      { name: '青羽湾', x: 86, y: 53, kind: 'water' },
+      { name: '凪見川', x: 48, y: dioramaRiverY(48, variation), kind: 'water' },
+      { name: '風見の森', x: 12, y: 43, kind: 'land' },
+      { name: '水鏡湖', ...lakePosition(variation), kind: 'water' },
+    ] : [
       { name: '青羽湾', x: 52, y: 31, kind: 'water' },
       { name: '凪見川', x: 30, y: 43, kind: 'water' },
       { name: '風見の森', x: 14, y: 16, kind: 'land' },
@@ -138,11 +190,11 @@ interface ParcelLayout {
 
 const layouts = new WeakMap<CityMap, { base: Bounds; purchased?: string[]; layout: ParcelLayout }>()
 
-function axisSegments(start: number, size: number, limit: number): [number, number][] {
+function axisSegments(start: number, size: number, limit: number, step: number): [number, number][] {
   const end = start + size
   const segments: [number, number][] = [[start, end]]
-  for (let edge = start; edge > 0; edge -= PARCEL_SIZE) segments.unshift([Math.max(0, edge - PARCEL_SIZE), edge])
-  for (let edge = end; edge < limit; edge += PARCEL_SIZE) segments.push([edge, Math.min(limit, edge + PARCEL_SIZE)])
+  for (let edge = start; edge > 0; edge -= step) segments.unshift([Math.max(0, edge - step), edge])
+  for (let edge = end; edge < limit; edge += step) segments.push([edge, Math.min(limit, edge + step)])
   return segments
 }
 
@@ -159,8 +211,9 @@ function parcelLayout(map: CityMap): ParcelLayout {
   if (cached && cached.base === base && cached.purchased === purchasedParcels) return cached.layout
 
   const all: LandParcel[] = []
-  const columns = axisSegments(base.x, base.width, map.width)
-  const rows = axisSegments(base.y, base.height, map.height)
+  const step = map.layout === 'diorama' ? DISTRICT_SIZE : COASTAL_PARCEL_SIZE
+  const columns = axisSegments(base.x, base.width, map.width, step)
+  const rows = axisSegments(base.y, base.height, map.height, step)
   for (const [row, [y, bottom]] of rows.entries()) {
     for (const [column, [x, right]] of columns.entries()) {
       if (x === base.x && y === base.y) continue
@@ -185,3 +238,4 @@ function parcelLayout(map: CityMap): ParcelLayout {
 export const ownedParcels = (map: CityMap) => parcelLayout(map).owned
 export const availableParcels = (map: CityMap) => parcelLayout(map).available
 export const parcelById = (map: CityMap, id: string) => parcelLayout(map).byId.get(id)
+export const parcelCount = (map: CityMap) => parcelLayout(map).byId.size + 1

@@ -1,5 +1,5 @@
 import { createIncidentIndicatorReader, createTileIndicatorReader } from '../sim/EnvironmentSystem'
-import { availableParcels, ownedParcels, tileAt } from '../sim/MapSystem'
+import { availableParcels, inPlayable, ownedParcels } from '../sim/MapSystem'
 import type { CityMap, Demolition, GameState, Overlay, Point, RenderPreview, ZoneKind } from '../sim/types'
 import { CITY_PALETTE, ZONE_PALETTE } from '../visual/CityPalette'
 import { FACILITY_COLORS } from '../visual/FacilityTheme'
@@ -42,50 +42,62 @@ export function drawZones(ctx: CanvasRenderingContext2D, map: CityMap) {
   ctx.restore()
 }
 
-export function drawPlayableBounds(ctx: CanvasRenderingContext2D, map: CityMap, grid: boolean, market: boolean) {
+export function drawPlayableBounds(ctx: CanvasRenderingContext2D, map: CityMap, grid: boolean, market: boolean, scale: number) {
   const owned = ownedParcels(map)
   ctx.save()
   ctx.beginPath()
   ctx.rect(0, 0, map.width, map.height)
   for (const { x, y, width, height } of owned) ctx.rect(x, y, width, height)
-  ctx.fillStyle = '#263e4650'
+  ctx.fillStyle = map.layout === 'diorama' ? '#263e463a' : '#263e4650'
   ctx.fill('evenodd')
 
-  ctx.strokeStyle = grid ? '#ffffffc0' : '#ffffffeb'
-  ctx.lineWidth = 0.075
+  ctx.strokeStyle = grid || market ? '#ffffe9e0' : '#fffcefbd'
+  ctx.lineWidth = Math.max(0.045, 1.2 / scale)
+  ctx.beginPath()
   for (const { x, y, width, height } of owned) {
-    ctx.strokeRect(x, y, width, height)
-    if (!grid) continue
-    ctx.save()
+    const right = x + width
+    const bottom = y + height
+    if (!inPlayable(map, { x, y: y - 1 })) { ctx.moveTo(x, y); ctx.lineTo(right, y) }
+    if (!inPlayable(map, { x: right, y })) { ctx.moveTo(right, y); ctx.lineTo(right, bottom) }
+    if (!inPlayable(map, { x, y: bottom })) { ctx.moveTo(right, bottom); ctx.lineTo(x, bottom) }
+    if (!inPlayable(map, { x: x - 1, y })) { ctx.moveTo(x, bottom); ctx.lineTo(x, y) }
+  }
+  ctx.stroke()
+
+  if (grid) {
     ctx.beginPath()
-    for (let i = x + 1; i < x + width; i++) {
-      ctx.moveTo(i, y)
-      ctx.lineTo(i, y + height)
-    }
-    for (let i = y + 1; i < y + height; i++) {
-      ctx.moveTo(x, i)
-      ctx.lineTo(x + width, i)
+    for (const { x, y, width, height } of owned) {
+      for (let i = x; i < x + width; i++) {
+        ctx.moveTo(i, y)
+        ctx.lineTo(i, y + height)
+      }
+      for (let i = y; i < y + height; i++) {
+        ctx.moveTo(x, i)
+        ctx.lineTo(x + width, i)
+      }
     }
     ctx.strokeStyle = CITY_PALETTE.ink + '24'
     ctx.lineWidth = 0.027
     ctx.stroke()
-    ctx.restore()
   }
+
   if (market) {
-    ctx.font = '700 0.8px system-ui, sans-serif'
+    const labelSize = Math.max(0.8, 10 / scale)
+    ctx.font = `700 ${labelSize}px system-ui, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     for (const { id, x, y, width, height } of availableParcels(map)) {
       ctx.fillStyle = '#fff0a02e'
       ctx.fillRect(x, y, width, height)
       ctx.strokeStyle = '#fff3b4'
-      ctx.setLineDash([0.32, 0.2])
+      ctx.lineWidth = Math.max(0.065, 1.2 / scale)
+      ctx.setLineDash([0.38, 0.24])
       ctx.strokeRect(x, y, width, height)
       const cx = x + width / 2
       const cy = y + height / 2
       ctx.fillStyle = '#263a39'
       ctx.beginPath()
-      ctx.roundRect(cx - 0.95, cy - 0.62, 1.9, 1.24, 0.22)
+      ctx.roundRect(cx - 1.2 * labelSize, cy - 0.77 * labelSize, 2.4 * labelSize, 1.54 * labelSize, 0.26 * labelSize)
       ctx.fill()
       ctx.fillStyle = '#fff3b4'
       ctx.fillText(id, cx, cy)
@@ -94,17 +106,17 @@ export function drawPlayableBounds(ctx: CanvasRenderingContext2D, map: CityMap, 
   ctx.restore()
 }
 
-export function drawLandmarkLabels(ctx: CanvasRenderingContext2D, map: CityMap, zoom: number) {
+export function drawLandmarkLabels(ctx: CanvasRenderingContext2D, map: CityMap, zoom: number, scale: number) {
   ctx.save()
-  ctx.font = '600 12px "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  const labelScale = Math.max(0.038, 0.77 / scale)
   for (const landmark of map.landmarks) {
     const water = landmark.kind === 'water'
     if (zoom > 1.55 && !water) continue
     ctx.save()
     ctx.translate(landmark.x, landmark.y)
-    ctx.scale(0.038, 0.038)
+    ctx.scale(labelScale, labelScale)
     ctx.fillStyle = water ? CITY_PALETTE.waterInk + 'bd' : CITY_PALETTE.ink + '87'
     ctx.font = water
       ? '600 12px "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif'
@@ -115,20 +127,6 @@ export function drawLandmarkLabels(ctx: CanvasRenderingContext2D, map: CityMap, 
       ctx.fillText(character, (index - (characters.length - 1) / 2) * spacing, 0)
     }
     ctx.restore()
-  }
-  const connection = map.startingConnection
-  if (connection && tileAt(map, connection)?.road && zoom >= .7) {
-    ctx.translate(connection.x + .5, connection.y - .22)
-    ctx.fillStyle = CITY_PALETTE.paper
-    ctx.strokeStyle = CITY_PALETTE.ink + '80'
-    ctx.lineWidth = .035
-    ctx.beginPath()
-    ctx.roundRect(-.72, -.25, 1.44, .5, .13)
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = CITY_PALETTE.ink
-    ctx.font = '650 .34px "Noto Sans JP", "Hiragino Sans", Meiryo, sans-serif'
-    ctx.fillText('接続口', 0, 0)
   }
   ctx.restore()
 }

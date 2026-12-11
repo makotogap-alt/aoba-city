@@ -98,7 +98,8 @@ function validState(value: unknown): value is GameState {
   if (!integer(value.nextBuildingId, 1) || !integer(value.revision) || !integer(value.terrainRevision) || !integer(value.roadRevision)) return false
   const { map, buildings, history, taxes, metrics } = value
   if (!object(map) || !integer(map.width, 1, 256) || !integer(map.height, 1, 256)) return false
-  const { width, height, playable, center, tiles, landmarks, startingConnection, purchasedParcels } = map
+  const { width, height, layout, playable, center, tiles, landmarks, startingConnection, purchasedParcels } = map
+  if (layout !== undefined && layout !== 'coastal' && layout !== 'diorama') return false
   if (!validIncidents(value.incidents, value.day, width, height)) return false
   if (!coordinates(playable, width, height) || !integer(playable.width, 1, width - playable.x)
     || !integer(playable.height, 1, height - playable.y) || !object(center) || !number(center.x) || !number(center.y)) return false

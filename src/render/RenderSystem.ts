@@ -1,13 +1,13 @@
 import type { CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
 import { CITY_PALETTE } from '../visual/CityPalette'
 import { buildingHitBounds, drawBuilding } from './BuildingArt'
-import { footprintDepth, groundProjection, hitsRaisedFootprint, projectPoint, unprojectPoint, viewCorners, type ViewMode } from './CameraProjection'
+import { fitScale, footprintDepth, groundProjection, hitsRaisedFootprint, projectPoint, unprojectPoint, viewCorners, type ViewMode } from './CameraProjection'
 import { drawIncidentMarkers, drawIncidentReach, paintIncidentReach, previewServiceSite, type ServiceSite } from './IncidentArt'
 import { drawRoads, drawTrafficFlow, drawTunnels, drawVehicle, trafficFlowPaths } from './RoadArt'
 import {
   drawDemolition, drawLandmarkLabels, drawPlayableBounds, drawPreview, drawSelection, drawZones, paintCoverageOverlay,
 } from './SceneArt'
-import { drawFlora, drawTerrain, SEA_COLOR } from './TerrainArt'
+import { drawFlora, drawMapTray, drawTerrain, SEA_COLOR, TABLE_COLOR } from './TerrainArt'
 import { drawTutorialHint } from './TutorialArt'
 
 export type { ViewMode } from './CameraProjection'
@@ -32,6 +32,7 @@ interface ServicePreview { site: ServiceSite; map: CityMap; revision: number; da
 
 const MIN_ZOOM = 0.55
 const MAX_ZOOM = 2.55
+const MAX_TEXTURE_EDGE = 2560
 const STRUCTURE_PADDING = 5
 const TERRAIN_PADDING = 12
 const CITY_ELEVATION = unprojectPoint(groundProjection('city'), { x: 0, y: -1 })
@@ -44,13 +45,14 @@ function createTexture(): Texture {
 }
 
 function resetTexture(texture: Texture, width: number, height: number, resolution: number, padding = 0) {
-  const pixelWidth = Math.ceil((width + padding * 2) * resolution)
-  const pixelHeight = Math.ceil((height + padding * 2) * resolution)
+  const scale = Math.min(resolution, Math.floor(MAX_TEXTURE_EDGE / (Math.max(width, height) + padding * 2)))
+  const pixelWidth = (width + padding * 2) * scale
+  const pixelHeight = (height + padding * 2) * scale
   if (texture.canvas.width !== pixelWidth || texture.canvas.height !== pixelHeight) {
     texture.canvas.width = pixelWidth
     texture.canvas.height = pixelHeight
   }
-  texture.ctx.setTransform(resolution, 0, 0, resolution, padding * resolution, padding * resolution)
+  texture.ctx.setTransform(scale, 0, 0, scale, padding * scale, padding * scale)
   texture.ctx.clearRect(-padding, -padding, width + padding * 2, height + padding * 2)
   return texture.ctx
 }
@@ -104,6 +106,7 @@ export class RenderSystem {
   private raisedBuildings: RaisedBuilding[] = []
   private camera: Camera = { x: 30, y: 25, zoom: 1 }
   private target: Camera = { ...this.camera }
+  private overview = false
   private map?: CityMap
   private cleanState?: GameState
   private terrainRevision = -1
@@ -155,23 +158,58 @@ export class RenderSystem {
   setViewMode(mode: ViewMode) {
     if (mode === this.mode) return
     this.mode = mode
-    this.constrainCamera()
+    if (this.overview) this.showOverview()
+    else this.constrainCamera()
   }
 
   resetCamera(state?: GameState) {
     const map = state?.map ?? this.map
     this.map = map
-    this.target = { ...(map?.center ?? { x: 30, y: 25 }), zoom: map?.purchasedParcels && map.playable.width <= 16 ? 1.8 : 1 }
+    this.overview = false
+    this.resize()
+    this.target = { ...(map?.center ?? { x: 30, y: 25 }), zoom: this.startingZoom() }
+    this.constrainCamera()
     this.camera = { ...this.target }
     this.lastTool = undefined
   }
 
+  private startingZoom() {
+    const map = this.map
+    if (map?.layout === 'diorama') {
+      const { width, height } = map.playable
+      const scale = fitScale(groundProjection(this.mode), width, height, this.cssWidth * 0.84, this.cssHeight * 0.81)
+      return clamp(scale / this.baseScale, 0.55, MAX_ZOOM)
+    }
+    return map?.purchasedParcels && map.playable.width <= 16 ? 1.8 : 1
+  }
+
+  private overviewZoom() {
+    const map = this.map
+    if (!map) return MIN_ZOOM
+    const compact = this.cssWidth <= 680
+    const scale = fitScale(groundProjection(this.mode), map.width + 4, map.height + 4,
+      this.cssWidth * 0.88, this.cssHeight * (compact ? 0.66 : 0.82))
+    return Math.min(scale / this.baseScale, MAX_ZOOM)
+  }
+
+  showOverview() {
+    if (!this.map) return
+    this.overview = true
+    this.target = { x: this.map.width / 2, y: this.map.height / 2, zoom: this.overviewZoom() }
+  }
+
+  focus(point: Point) {
+    this.setCamera(point, this.overview ? this.startingZoom() : this.target.zoom)
+  }
+
   setCamera(point: Point, zoom = this.target.zoom) {
-    this.target = { ...point, zoom: clamp(zoom, MIN_ZOOM, MAX_ZOOM) }
+    this.overview = false
+    this.target = { ...point, zoom: clamp(zoom, Math.min(MIN_ZOOM, this.overviewZoom()), MAX_ZOOM) }
     this.constrainCamera()
   }
 
   pan(dx: number, dy: number) {
+    this.overview = false
     const scale = this.baseScale * this.camera.zoom
     const offset = unprojectPoint(groundProjection(this.mode), { x: dx / scale, y: dy / scale })
     this.target.x -= offset.x
@@ -180,7 +218,7 @@ export class RenderSystem {
   }
 
   zoomBy(factor: number, clientX?: number, clientY?: number) {
-    const zoom = clamp(this.target.zoom * factor, MIN_ZOOM, MAX_ZOOM)
+    const zoom = clamp(this.target.zoom * factor, Math.min(MIN_ZOOM, this.overviewZoom()), MAX_ZOOM)
     if (clientX === undefined || clientY === undefined) {
       this.setCamera(this.target, zoom)
       return
@@ -243,7 +281,8 @@ export class RenderSystem {
     this.baseScale = clamp(Math.min(width / 49, height / 31), 18, 30)
     this.canvas.width = Math.round(width * dpr)
     this.canvas.height = Math.round(height * dpr)
-    this.constrainCamera()
+    if (this.overview) this.showOverview()
+    else this.constrainCamera()
     return true
   }
 
@@ -269,8 +308,9 @@ export class RenderSystem {
     const { map } = state
     let refreshed = false
     if (replaced || state.terrainRevision !== this.terrainRevision) {
-      const ctx = resetTexture(this.terrain, map.width, map.height, 26, TERRAIN_PADDING)
-      drawTerrain(ctx, map, state.seed, TERRAIN_PADDING)
+      const margin = map.layout === 'diorama' ? 0 : TERRAIN_PADDING
+      const ctx = resetTexture(this.terrain, map.width, map.height, 26, margin)
+      drawTerrain(ctx, map, state.seed, margin)
       this.terrainRevision = state.terrainRevision
       refreshed = true
     }
@@ -409,7 +449,8 @@ export class RenderSystem {
     const offsetX = this.cssWidth / 2 - center.x * scale
     const offsetY = this.cssHeight / 2 - center.y * scale
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.fillStyle = SEA_COLOR
+    const diorama = map.layout === 'diorama'
+    ctx.fillStyle = diorama ? TABLE_COLOR : SEA_COLOR
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
     const pixelsPerTile = scale * this.dpr
     ctx.setTransform(
@@ -418,14 +459,16 @@ export class RenderSystem {
       offsetX * this.dpr, offsetY * this.dpr,
     )
     ctx.imageSmoothingEnabled = true
-    ctx.drawImage(this.terrain.canvas, -TERRAIN_PADDING, -TERRAIN_PADDING,
-      map.width + TERRAIN_PADDING * 2, map.height + TERRAIN_PADDING * 2)
+    if (diorama) drawMapTray(ctx, map, this.mode === 'city'
+      ? { x: -CITY_ELEVATION.x, y: -CITY_ELEVATION.y } : { x: 0.2, y: 0.5 })
+    const margin = diorama ? 0 : TERRAIN_PADDING
+    ctx.drawImage(this.terrain.canvas, -margin, -margin, map.width + margin * 2, map.height + margin * 2)
     if (overlay !== 'none' && overlay !== 'traffic' && overlay !== 'density') {
       ctx.drawImage(this.heatmap.canvas, 0, 0, map.width, map.height)
     }
     if (this.servicePreview) ctx.drawImage(this.serviceReach.canvas, 0, 0, map.width, map.height)
     ctx.drawImage(this.scene.canvas, 0, 0, map.width, map.height)
-    drawPlayableBounds(ctx, map, tool !== 'select' && tool !== 'transit' && tool !== 'terrain', tool === 'terrain')
+    drawPlayableBounds(ctx, map, tool !== 'select' && tool !== 'transit' && tool !== 'terrain', tool === 'terrain', scale)
 
     if (overlay === 'traffic') {
       ctx.drawImage(this.tunnels.canvas, 0, 0, map.width, map.height)
@@ -436,7 +479,7 @@ export class RenderSystem {
       drawTrafficFlow(ctx, this.trafficLines)
     }
     if (tool === 'road' && overlay !== 'traffic') ctx.drawImage(this.tunnels.canvas, 0, 0, map.width, map.height)
-    drawLandmarkLabels(ctx, map, zoom)
+    drawLandmarkLabels(ctx, map, zoom, scale)
 
     const halfWidth = this.cssWidth / (2 * scale) + 1
     const halfHeight = this.cssHeight / (2 * scale) + 1
