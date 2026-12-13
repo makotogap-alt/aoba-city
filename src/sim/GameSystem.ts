@@ -49,7 +49,8 @@ export class GameSystem {
   state: GameState
   private congestion = 0
 
-  constructor(seedOrSave: number | GameState = GAME_CONFIG.initialSeed, layout: MapLayout = 'diorama', size: MapSize = DEFAULT_MAP_SIZE) {
+  constructor(seedOrSave: number | GameState = GAME_CONFIG.initialSeed, layout: MapLayout = 'diorama', size: MapSize = DEFAULT_MAP_SIZE,
+    private readonly rules: { incidents?: boolean } = {}) {
     this.state = typeof seedOrSave === 'number' ? createState(seedOrSave >>> 0, layout, size) : seedOrSave
     if (typeof seedOrSave !== 'number') this.replaceState(seedOrSave)
   }
@@ -64,7 +65,7 @@ export class GameSystem {
       migrate(this.state, this.congestion)
       maintainBuildings(this.state, magicSnapshot(this.state).buildings)
       advancePollution(this.state, effects)
-      advanceIncidents(this.state, this.congestion)
+      if (this.rules.incidents !== false) advanceIncidents(this.state, this.congestion)
       this.refreshMetrics()
       growZones(this.state)
       if (startsNewMonth(this.state.day)) settleMonth(this.state)

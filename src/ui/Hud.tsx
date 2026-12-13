@@ -87,7 +87,7 @@ export function DemandCard({ city }: { city: CityController }) {
         })}
       </div>}
       <CivicNotices city={city} />
-      {!city.isExample && <button className="demand-example" onClick={city.openExample}><Landmark size={16} />発展した街の見本を見る</button>}
+      {!city.isExample && !city.isAcademy && <button className="demand-example" onClick={city.openExample}><Landmark size={16} />発展した街の見本を見る</button>}
     </section>
   )
 }

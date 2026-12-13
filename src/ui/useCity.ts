@@ -51,13 +51,19 @@ const brushTo = (points: Map<string, Point>, from: Point, to: Point, brush: numb
   }
 }
 
-export function useCity() {
+export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const model = useRef<GameSystem | null>(null)
   const renderer = useRef<RenderSystem | null>(null)
   const traffic = useRef<TrafficSystem | null>(null)
   const tutorialHint = useRef<TutorialHint | undefined>(undefined)
   const tutorialSaves = useRef(new WeakMap<GameSystem, number>())
+  const inAcademy = useRef(false)
+  const beforeAcademy = useRef<GameSystem | null>(null)
+  const academySaver = useRef<(() => boolean) | undefined>(undefined)
+  const learningActions = useRef(new Set<string>())
+  const blocked = useRef(inputBlocked)
+  blocked.current = inputBlocked
   const savePending = useRef(false)
   const exampleReturn = useRef<{
     city: GameSystem; speed: Speed; saved: boolean; camera?: { x: number; y: number; zoom: number };
@@ -67,7 +73,7 @@ export function useCity() {
 
   const [, setRevision] = useState(0)
   const refresh = () => setRevision(revision => revision + 1)
-  const [speed, setSpeed] = useState<Speed>(1)
+  const [speed, setSpeed] = useState<Speed>(initialSpeed)
   const [tool, setTool] = useState<Tool>('select')
   const [side, setSide] = useState<Side | null>(null)
   const [selected, setSelected] = useState<Point | null>(null)
@@ -95,6 +101,7 @@ export function useCity() {
   const [roofCutaway, setRoofCutaway] = useState(false)
   const [scenic, setScenic] = useState(false)
   const [isExample, setIsExample] = useState(false)
+  const [isAcademy, setIsAcademy] = useState(false)
   const [savedWithResidents, setSavedWithResidents] = useState(false)
   const canBuild = tool !== 'select' && tool !== 'terrain' && tool !== 'transit'
 
@@ -180,16 +187,48 @@ export function useCity() {
     setRoofCutaway(false)
     setOverlay('none')
     effects.current = []
+    learningActions.current.clear()
+    tutorialHint.current = undefined
     clearGesture()
     refresh()
   }
   function openExample() {
-    if (exampleReturn.current) return
+    if (exampleReturn.current || inAcademy.current) return
     exampleReturn.current = {
       city: model.current!, speed, saved: savedWithResidents, camera: renderer.current?.getCamera(),
     }
     replaceCity(createExampleCity())
     setIsExample(true)
+  }
+  function openAcademy(next: GameSystem) {
+    if (!inAcademy.current) {
+      beforeAcademy.current = exampleReturn.current?.city ?? model.current
+      exampleReturn.current = null
+      setIsExample(false)
+    }
+    inAcademy.current = true
+    setIsAcademy(true)
+    replaceCity(next)
+    setSpeed(0)
+    setLight('day')
+    setScenic(false)
+  }
+  function leaveAcademy() {
+    if (!inAcademy.current) return
+    const previous = beforeAcademy.current
+    beforeAcademy.current = null
+    inAcademy.current = false
+    setIsAcademy(false)
+    if (previous) replaceCity(previous)
+    setSpeed(0)
+    setScenic(false)
+    setLight('auto')
+  }
+  function advanceAcademy(days: number) {
+    if (!inAcademy.current) return
+    setSpeed(0)
+    model.current!.advance(days, traffic.current?.averageCongestion)
+    refresh()
   }
   function leaveExample() {
     const previous = exampleReturn.current
@@ -206,26 +245,35 @@ export function useCity() {
     }
   }
   const save = async () => {
-    if (exampleReturn.current) return toast({ ok: false, message: '保存するには元の街に戻ってください。' })
-    if (savePending.current) return
+    if (inAcademy.current) {
+      const ok = academySaver.current?.() ?? false
+      toast({ ok, message: ok ? '学園の進捗を保存しました。' : '学園の進捗を保存できませんでした。' })
+      return ok
+    }
+    if (exampleReturn.current) { toast({ ok: false, message: '保存するには元の街に戻ってください。' }); return false }
+    if (savePending.current) return false
     savePending.current = true
     const current = model.current!
     const result = await saveGame(current.state)
     savePending.current = false
     if (result.ok) tutorialSaves.current.set(current, (tutorialSaves.current.get(current) ?? 0) + 1)
-    if (model.current !== current) return
+    if (model.current !== current) return false
     if (result.ok && current.state.metrics.population > 0) setSavedWithResidents(true)
     toast(result)
+    return result.ok
   }
   const load = async () => {
+    if (inAcademy.current) return false
     const current = model.current
     const state = await loadGame()
-    if (current !== model.current) return
-    if (!state) return toast({ ok: false, message: '保存データを読み込めませんでした。' })
+    if (current !== model.current) return false
+    if (!state) { toast({ ok: false, message: '保存データを読み込めませんでした。' }); return false }
     replaceCity(new GameSystem(state), true)
     toast({ ok: true, message: `${state.name}を読み込みました。` })
+    return true
   }
   const exportSave = () => {
+    if (inAcademy.current) return
     const data = new Blob([serializeGame(model.current!.state)], { type: 'application/json' })
     const url = URL.createObjectURL(data)
     const link = document.createElement('a')
@@ -235,20 +283,31 @@ export function useCity() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const importSave = async (file: File) => {
+    if (inAcademy.current) return
     try {
       if (file.size > MAX_SAVE_SIZE) throw new Error('size')
       const state = deserializeGame(await file.text())
       if (!state) throw new Error('data')
+      if (inAcademy.current) return
       replaceCity(new GameSystem(state))
       toast({ ok: true, message: `${state.name}を読み込みました。` })
     } catch {
       toast({ ok: false, message: '有効なセーブデータを選択してください。' })
     }
   }
-  const newCity = (seed: number, size: MapSize = DEFAULT_MAP_SIZE) => replaceCity(new GameSystem(seed, 'diorama', size))
+  const newCity = (seed: number, size: MapSize = DEFAULT_MAP_SIZE) => {
+    if (!inAcademy.current) replaceCity(new GameSystem(seed, 'diorama', size))
+  }
   const cameraCenter = (point: Point, resetZoom = false) => renderer.current?.focus(point, resetZoom)
+  function recordMotion(action: 'pan' | 'zoom') {
+    if (!inAcademy.current || learningActions.current.has(action)) return
+    learningActions.current.add(action)
+    refresh()
+  }
   const zoomBy = (factor: number, x?: number, y?: number) => {
+    const before = renderer.current?.zoomPercent
     renderer.current?.zoomBy(factor, x, y)
+    if (before !== renderer.current?.zoomPercent) recordMotion('zoom')
     setZoom(renderer.current?.zoomPercent ?? 100)
   }
   const resetCamera = () => {
@@ -288,7 +347,10 @@ export function useCity() {
         Number(keys.current.has('d') || keys.current.has('ArrowRight'))
       const panY = Number(keys.current.has('w') || keys.current.has('ArrowUp')) -
         Number(keys.current.has('s') || keys.current.has('ArrowDown'))
-      if (panX || panY) render.pan(panX * seconds * 460, panY * seconds * 460)
+      if (!blocked.current && (panX || panY)) {
+        render.pan(panX * seconds * 460, panY * seconds * 460)
+        if (seconds > 0) recordMotion('pan')
+      }
       flow.advance(city.state, seconds, state.speed)
       if (state.speed) {
         elapsed += seconds * 1000 * state.speed
@@ -318,8 +380,11 @@ export function useCity() {
     }
     frame = requestAnimationFrame(draw)
     const wheel = (event: WheelEvent) => {
+      if (blocked.current) return
       event.preventDefault()
+      const before = render.zoomPercent
       render.zoomBy(Math.exp(-Math.max(-250, Math.min(250, event.deltaY)) * .0016), event.clientX, event.clientY)
+      if (before !== render.zoomPercent) recordMotion('zoom')
     }
     surface.addEventListener('wheel', wheel, { passive: false })
     return () => {
@@ -333,6 +398,7 @@ export function useCity() {
   keyboard.current = { save, chooseTool, clearGesture, zoomBy, resetCamera, toggleScenic }
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
+      if (blocked.current) return
       if (event.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA/.test(event.target.tagName)) return
       if (event.target instanceof HTMLButtonElement && (event.key === ' ' || event.key === 'Enter')) return
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
@@ -451,7 +517,7 @@ export function useCity() {
   }
 
   function pointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (event.button < 0 || event.button > 2 || gesture.current) return
+    if (blocked.current || event.button < 0 || event.button > 2 || gesture.current) return
     event.currentTarget.focus({ preventScroll: true })
     const client = { x: event.clientX, y: event.clientY }
     const drag = { id: event.pointerId, startClient: client, moved: false }
@@ -482,6 +548,7 @@ export function useCity() {
       if (drag.kind === 'pan') {
         if (drag.moved) {
           renderer.current?.pan(event.clientX - drag.client.x, event.clientY - drag.client.y)
+          recordMotion('pan')
           drag.client = { x: event.clientX, y: event.clientY }
           setGrabbing(true)
         }
@@ -590,7 +657,7 @@ export function useCity() {
   return {
     canvas, renderer, current, flow: traffic.current, state: current.state, speed, setSpeed, tool, chooseTool, side, setSide, toggleSide,
     tutorialHint, savedWithResidents, tutorialSaveCount: tutorialSaves.current.get(current) ?? 0,
-    isExample, openExample, leaveExample,
+    isExample, openExample, leaveExample, isAcademy, openAcademy, leaveAcademy, academySaver, learningActions, advanceAcademy,
     selected, inspectAt, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
     facility, setFacility, selectedFacility, modern, powerItem, choosePowerItem, waterItem, chooseWaterItem,

@@ -25,7 +25,7 @@ const recipes: Partial<Record<BuildingKind, Recipe>> = {
   fire: { priority: 'infrastructure', demand: { WATER: 4 } },
 }
 
-export function magicRecipe(building: Building): Recipe | undefined {
+export function magicRecipe(building: Pick<Building, 'kind' | 'density' | 'variant' | 'scenic'>): Recipe | undefined {
   if (building.scenic) return
   if (building.kind === 'residential') return { priority: 'housing', demand: housing[building.density] }
   if (building.kind === 'commercial') return {

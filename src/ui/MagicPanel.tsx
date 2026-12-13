@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Gem, MapPin } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, Gem, MapPin } from 'lucide-react'
 import { buildingLabel } from '../sim/config'
 import { activeAttributes, MAGIC_ATTRIBUTES, MAGIC_FUSIONS, MAGIC_PRIORITIES, MANA_STORAGE_CAPACITY, type MagicAttribute } from '../sim/MagicConfig'
 import { magicSnapshot, type MagicBalance, type MagicBuildingReport } from '../sim/MagicSystem'
@@ -37,7 +37,7 @@ function Balances({ attributes }: { attributes: ReturnType<typeof magicSnapshot>
   </table>
 }
 
-export function MagicPanel({ city }: { city: CityController }) {
+export function MagicPanel({ city, onShortageHelp }: { city: CityController; onShortageHelp?: () => void }) {
   const [selected, setSelected] = useState('city')
   const [shortagesOpen, setShortagesOpen] = useState(false)
   const [shortagePage, setShortagePage] = useState(0)
@@ -78,6 +78,7 @@ export function MagicPanel({ city }: { city: CityController }) {
     <details className="mana-disclosure" onToggle={event => setShortagesOpen(event.currentTarget.open)}>
       <summary>不足施設 {missing.length} 件</summary>
       {!missing.length && <p className="panel-copy">稼働中の施設に不足はありません。</p>}
+      {missing.length > 0 && onShortageHelp && <button className="side-footer wide" onClick={onShortageHelp}><BookOpen size={14} />魔力不足を百科事典で調べる</button>}
       {shortagesOpen && missing.length > 0 && <ul className="mana-shortages">{missing.slice(page * pageSize, (page + 1) * pageSize).map(building => {
         const report = snapshot.buildings.get(building.id)!
         const needs = activeAttributes.flatMap(kind => {

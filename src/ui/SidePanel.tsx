@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { Activity, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, Gem, HeartPulse, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
+import { Activity, BookOpen, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, Gem, GraduationCap, HeartPulse, Home, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
+import { bookIdForBuilding } from '../learning/Compendium'
 import { buildingLabel, DENSITIES, FACILITIES, GAME_CONFIG, isFacilityKind, isZoneKind, ROADS, ZONES } from '../sim/config'
 import { DEFAULT_MAP_SIZE, MAP_SIZES, watersideTiles, type MapSize } from '../sim/MapSystem'
 import { hasSave } from '../sim/SaveSystem'
@@ -219,7 +220,10 @@ function SettingsPanel({ city }: { city: CityController }) {
   const [confirm, setConfirm] = useState<'new' | 'load' | 'import' | null>(null)
   if (city.isExample) return <>
     <p className="panel-copy">見本の街で建設や情報表示を試せます。進行を保存するには元の街に戻ってください。</p>
-    <button className="solid wide" onClick={city.leaveExample}><RotateCcw size={16} />元の街に戻る</button>
+  </>
+  if (city.isAcademy) return <>
+    <p className="panel-copy">学園都市と課題の進み具合は実習中に自動で保存されます。</p>
+    <button className="solid wide" onClick={city.save}><Save size={16} />学園進捗を保存</button>
   </>
   return <>
     <h3>都市名</h3>
@@ -288,17 +292,34 @@ const headings = {
   help: { label: '操作ガイド', icon: CircleHelp, body: Help },
 }
 
-export function SidePanel({ city, onTutorial }: { city: CityController; onTutorial: () => void }) {
+export function SidePanel({ city, onTutorial, onBook, onAcademy, onTitle, onLeaveExample }: {
+  city: CityController; onTutorial: () => void; onBook: (id?: string) => void; onAcademy: (id?: string) => void;
+  onTitle: () => void; onLeaveExample: () => void;
+}) {
   if (!city.side) return null
   const { label, icon: Icon, body: Body } = headings[city.side]
+  const tile = city.side === 'inspect' && city.selected ? city.state.map.tiles[city.selected.y * city.state.map.width + city.selected.x] : undefined
+  const building = tile?.building ? city.state.buildings.find(item => item.id === tile.building) : undefined
+  const bookId = building ? bookIdForBuilding(building.kind, building.density, building.variant)
+    : tile?.road ? `road-${tile.road.kind}` : tile?.powerLine ? 'powerLine' : tile?.waterPipe ? 'waterPipe' : 'essence'
+  const settings = city.side === 'help' || city.side === 'settings'
   return <aside className="window side-panel" aria-label={label}>
     <header className="panel-header"><span className="heading-icon"><Icon size={18} /></span><h2>{label}</h2>
       <button className="close-small" aria-label="パネルを閉じる" onClick={() => city.setSide(null)}><X size={19} /></button>
     </header>
-    <div className="side-content"><Body city={city} /></div>
+    <div className="side-content">{city.side === 'magic' && !city.isExample
+      ? <MagicPanel city={city} onShortageHelp={() => onBook('shortages')} />
+      : <Body city={city} />}</div>
     {city.side === 'city' && <button className="side-footer" onClick={() => openCivicPanel(city, 'medical')}><HeartPulse size={15} />医療と治安</button>}
     {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('population')}><ChartNoAxesColumnIncreasing size={15} />人口と暮らし</button>}
     {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('magic')}><Gem size={15} />魔導管理を開く</button>}
-    {city.side === 'help' && !city.isExample && <button className="side-footer" onClick={onTutorial}><CircleHelp size={15} />チュートリアルを表示</button>}
+    {city.side === 'inspect' && tile && !city.isExample && <button className="side-footer" onClick={() => onBook(bookId)}><BookOpen size={15} />この地点を百科事典で調べる</button>}
+    {city.side === 'help' && !city.isExample && !city.isAcademy && <button className="side-footer" onClick={onTutorial}><CircleHelp size={15} />はじめての街づくりガイド</button>}
+    {settings && city.isExample && <button className="side-footer" onClick={onLeaveExample}><RotateCcw size={15} />見学を終了</button>}
+    {settings && !city.isExample && <>
+      {!city.isAcademy && <button className="side-footer" onClick={() => onAcademy()}><GraduationCap size={16} />アルカナ学園都市</button>}
+      <button className="side-footer" onClick={() => onBook()}><BookOpen size={15} />魔導百科事典</button>
+      <button className="side-footer" onClick={onTitle}><Home size={15} />タイトルに戻る</button>
+    </>}
   </aside>
 }
