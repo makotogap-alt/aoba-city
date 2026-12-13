@@ -1,5 +1,6 @@
 import { FACILITIES, GAME_CONFIG, ZONE_CAPACITY, buildingLabel, isFacilityKind, isZoneKind } from './config'
 import { inPlayable, tileAt, watersideTiles } from './MapSystem'
+import type { MagicBuildingReport } from './MagicSystem'
 import type { ActionResult, Building, BuildingKind, CityMap, Density, GameState, Point, ZoneKind } from './types'
 
 type BuiltDensity = Exclude<Density, 'auto'>
@@ -155,7 +156,7 @@ export function removeBuildings(state: GameState, ids: Set<number>): Building[] 
   return removed
 }
 
-export function maintainBuildings(state: GameState): void {
+export function maintainBuildings(state: GameState, magic?: ReadonlyMap<number, MagicBuildingReport>): void {
   for (const building of state.buildings) {
     if (building.scenic || !isReady(building, state.day)) continue
     const age = state.day - building.readyAt
@@ -168,7 +169,7 @@ export function maintainBuildings(state: GameState): void {
     }
     if (!isZoneKind(building.kind)) continue
     const canDevelop = canMaintain && building.condition > 0.55 && building.occupants >= building.capacity * 0.7
-    const threshold = 120 + building.level * 110
+    const threshold = (120 + building.level * 110) * (1 - .24 * (magic?.get(building.id)?.fulfillment ?? 0))
     if (canDevelop && building.level < 3 && age >= threshold) {
       building.level++
       building.capacity = Math.round(ZONE_CAPACITY[building.kind][building.density] * (1 + (building.level - 1) * 0.13))

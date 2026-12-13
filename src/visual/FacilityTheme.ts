@@ -10,4 +10,11 @@ export const FACILITY_COLORS: Record<FacilityKind, { ink: string; fill: string }
   police: { ink: '#3e5f94', fill: '#d7e5ff' },
   fire: { ink: '#a8552c', fill: '#fbdcbc' },
   park: { ink: '#447144', fill: '#d7eac9' },
+  manaFire: { ink: '#a55033', fill: '#f6d4b8' },
+  manaWater: { ink: '#326e90', fill: '#cde8ef' },
+  manaWood: { ink: '#47714b', fill: '#dbeaca' },
+  manaTower: { ink: '#715381', fill: '#ebdce9' },
+  manaStorage: { ink: '#7d5a3b', fill: '#ecdbbe' },
+  farm: { ink: '#827034', fill: '#f1e2b6' },
+  magicFarm: { ink: '#4c7443', fill: '#dce7c4' },
 }

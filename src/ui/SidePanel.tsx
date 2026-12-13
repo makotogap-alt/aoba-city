@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Activity, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, HeartPulse, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
+import { Activity, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, Gem, HeartPulse, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
 import { buildingLabel, DENSITIES, FACILITIES, GAME_CONFIG, isFacilityKind, isZoneKind, ROADS, ZONES } from '../sim/config'
 import { DEFAULT_MAP_SIZE, MAP_SIZES, watersideTiles, type MapSize } from '../sim/MapSystem'
 import { hasSave } from '../sim/SaveSystem'
@@ -8,6 +8,8 @@ import { intakeContamination, utilityNetwork } from '../sim/UtilitySystem'
 import type { Building, GameState, Point, Tile } from '../sim/types'
 import { currency, number, signedCurrency, zoneKinds } from './catalog'
 import { FacilityBadge } from './FacilityBadge'
+import { MagicInspection, MagicPanel, ManaGround } from './MagicPanel'
+import { isGenerator } from '../sim/MagicConfig'
 import { CivicPanel, civicBuildingFacts, openCivicPanel } from './CivicPanel'
 import type { CityController } from './useCity'
 
@@ -21,6 +23,7 @@ const percent = (value: number) => `${number(value * 100)}%`
 
 function buildingServices(state: GameState, building: Building): [string, string | number][] {
   if (state.map.layout !== 'diorama' || building.scenic) return []
+  if (isGenerator(building.kind) || building.kind === 'manaTower' || building.kind === 'manaStorage' || building.kind === 'farm' || building.kind === 'magicFarm') return []
   const network = utilityNetwork(state)
   const { power, water, sewage, garbage, waterContamination } = network.at(building)
   const wire = network.connected('powerLine', building)
@@ -29,7 +32,7 @@ function buildingServices(state: GameState, building: Building): [string, string
   const ready = building.readyAt <= state.day
   if (building.kind === 'power') {
     const status = !ready ? '建設中' : !road ? '道路未接続' : wire ? '送電中' : '魔導管未接続'
-    return [['送電', status]]
+    return [['基礎魔力の送電', status]]
   }
   if (building.kind === 'water' || building.kind === 'sewage') {
     const shore = watersideTiles(state.map, building).length > 0
@@ -86,16 +89,18 @@ function Inspect({ city }: { city: CityController }) {
           ['建物の状態', `${number(building.condition * 100)}%`],
         ] as [string, string | number][] : []),
         ...(publicFacility ? [
-          ...(building.kind === 'hospital' || building.kind === 'police' ? [] : [
+          ...(building.kind === 'hospital' || building.kind === 'police' || !publicFacility.capacity ? [] : [
             ['供給能力', publicFacility.capacity],
             ...(city.modern && (building.kind === 'power' || building.kind === 'water' || building.kind === 'sewage')
-              ? [] : [['サービス範囲', `${publicFacility.range} マス`]]),
+              || !publicFacility.range ? [] : [[isGenerator(building.kind) ? '魔素採取範囲' : 'サービス範囲', `${publicFacility.range} マス`]]),
           ]),
           ['月間維持費', currency(publicFacility.upkeep)],
         ] as [string, string | number][] : []),
         ...buildingServices(city.state, building), ...ground,
         ...civicBuildingFacts(city, building),
       ]} />
+      <MagicInspection state={city.state} building={building} />
+      <ManaGround state={city.state} point={point} />
     </>
   }
   if (tile.road) {
@@ -110,14 +115,15 @@ function Inspect({ city }: { city: CityController }) {
         ...ground,
       ]} />
       <button className="solid wide" onClick={() => { city.chooseTool('road'); city.setRoadMode('upgrade'); city.setRoadKind(road.kind); city.setRoadSpeed(road.speed); city.setDirection(road.direction); city.setSignal(road.signal) }}>道路を更新</button>
+      <ManaGround state={city.state} point={point} />
     </>
   }
   const terrain = { water: '水域', sand: '砂地', grass: '草原', forest: '森林' }[tile.terrain]
-  return <Facts facts={[
+  return <><Facts facts={[
     ['地形', terrain], ['座標', `${point.x}, ${point.y}`], ['区域', tile.zone ? ZONES[tile.zone].label : '未指定'],
     ...(tile.zone ? [['指定密度', DENSITIES[tile.density ?? 'auto']] as [string, string]] : []),
     ...ground,
-  ]} />
+  ]} /><ManaGround state={city.state} point={point} /></>
 }
 
 function CityOverview({ city }: { city: CityController }) {
@@ -277,6 +283,7 @@ const headings = {
   finances: { label: '財政', icon: Wallet, body: Finances },
   population: { label: '人口と暮らし', icon: Users, body: Population },
   civic: { label: '医療と治安', icon: HeartPulse, body: CivicPanel },
+  magic: { label: '魔導管理', icon: Gem, body: MagicPanel },
   settings: { label: '設定・セーブ', icon: Settings, body: SettingsPanel },
   help: { label: '操作ガイド', icon: CircleHelp, body: Help },
 }
@@ -291,6 +298,7 @@ export function SidePanel({ city, onTutorial }: { city: CityController; onTutori
     <div className="side-content"><Body city={city} /></div>
     {city.side === 'city' && <button className="side-footer" onClick={() => openCivicPanel(city, 'medical')}><HeartPulse size={15} />医療と治安</button>}
     {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('population')}><ChartNoAxesColumnIncreasing size={15} />人口と暮らし</button>}
+    {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('magic')}><Gem size={15} />魔導管理を開く</button>}
     {city.side === 'help' && !city.isExample && <button className="side-footer" onClick={onTutorial}><CircleHelp size={15} />チュートリアルを表示</button>}
   </aside>
 }

@@ -7,6 +7,8 @@ import { GAME_CONFIG, ROADS } from '../sim/config'
 import { deserializeGame, loadGame, MAX_SAVE_SIZE, saveGame, serializeGame } from '../sim/SaveSystem'
 import { DEFAULT_MAP_SIZE, type MapSize } from '../sim/MapSystem'
 import { occupiedPoints, planBuilding } from '../sim/BuildingSystem'
+import { isGenerator, MAGIC_GENERATORS, type MagicFacilityKind } from '../sim/MagicConfig'
+import { extractionSites } from '../sim/ManaResources'
 import { RenderSystem } from '../render/RenderSystem'
 import type { LightMode } from '../render/RenderSystem'
 import type {
@@ -15,10 +17,10 @@ import type {
 } from '../sim/types'
 import { toolList } from './catalog'
 
-export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 'settings' | 'help'
+export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 'magic' | 'settings' | 'help'
 type ZoneMode = 'rectangle' | 'brush' | 'building'
 type RoadMode = 'build' | 'upgrade'
-type PowerItem = 'power' | 'powerLine'
+type PowerItem = 'power' | 'powerLine' | 'farm' | MagicFacilityKind
 type WaterItem = 'water' | 'sewage' | 'waterPipe'
 type Message = { text: string; ok: boolean; id: number }
 type PointerDrag = { id: number; startClient: Point; moved: boolean }
@@ -80,11 +82,11 @@ export function useCity() {
   const [direction, setDirection] = useState<Direction>('both')
   const [signal, setSignal] = useState<Signal>('auto')
   const [facility, setFacility] = useState<FacilityKind>('park')
-  const [powerItem, setPowerChoice] = useState<PowerItem>('power')
+  const [powerItem, setPowerChoice] = useState<PowerItem>('manaFire')
   const [waterItem, setWaterChoice] = useState<WaterItem>('water')
   const [removeLine, setRemoveLine] = useState(false)
   const [lineOrigin, setLineOrigin] = useState<Point | null>(null)
-  const [estimate, setEstimate] = useState<{ cost?: number; valid: boolean } | null>(null)
+  const [estimate, setEstimate] = useState<{ cost?: number; valid: boolean; manaQuality?: number } | null>(null)
   const [message, setMessage] = useState<Message | null>(null)
   const [zoom, setZoom] = useState(100)
   const [grabbing, setGrabbing] = useState(false)
@@ -382,11 +384,10 @@ export function useCity() {
   const options = { kind: roadKind, speed: roadSpeed, direction, signal }
   const current = model.current
   const modern = current.state.map.layout === 'diorama'
-  const utility: UtilityKind | undefined = modern
-    ? tool === 'power' && powerItem === 'powerLine' ? 'powerLine'
-      : tool === 'water' && waterItem === 'waterPipe' ? 'waterPipe' : undefined
-    : undefined
-  const selectedFacility: FacilityKind = tool === 'power' ? 'power' : tool === 'water' ? waterItem === 'sewage' ? 'sewage' : 'water' : facility
+  const utility: UtilityKind | undefined = tool === 'power' && powerItem === 'powerLine' ? 'powerLine'
+    : modern && tool === 'water' && waterItem === 'waterPipe' ? 'waterPipe' : undefined
+  const selectedFacility: FacilityKind = tool === 'power' && powerItem !== 'powerLine' ? powerItem
+    : tool === 'water' ? waterItem === 'sewage' ? 'sewage' : 'water' : facility
   const plotPoints = (point: Point, drag: BuildDrag | null) => {
     if (tool === 'zone' && zoneMode === 'brush') {
       if (drag) return Array.from(drag.points.values())
@@ -428,7 +429,10 @@ export function useCity() {
         construction: true,
         building: plan.building,
       }
-      setEstimate({ cost: plan.cost, valid: plan.ok })
+      const generator = isGenerator(kind) ? MAGIC_GENERATORS[kind] : undefined
+      const sites = generator && plan.building ? extractionSites(current.state, plan.building, generator.attribute, generator.range) : undefined
+      const manaQuality = sites?.length ? sites.reduce((sum, site) => sum + site.quality, 0) / sites.length : undefined
+      setEstimate({ cost: plan.cost, valid: plan.ok, manaQuality })
     } else if (tool === 'bulldoze') {
       const points = plotPoints(point, drag)
       const plan = current.demolish(points, false)
@@ -512,8 +516,7 @@ export function useCity() {
       if (drag.inspectOnClick && !drag.moved) {
         const point = renderer.current?.screenToBuilding(event.clientX, event.clientY) ?? tileAt(event.clientX, event.clientY)
         if (point) {
-          setSelected(point)
-          setSide('inspect')
+          inspectAt(point)
         }
       }
       return
@@ -579,11 +582,16 @@ export function useCity() {
     clearPreview()
   }
 
+  function inspectAt(point: Point) {
+    setSelected(point)
+    setSide('inspect')
+  }
+
   return {
     canvas, renderer, current, flow: traffic.current, state: current.state, speed, setSpeed, tool, chooseTool, side, setSide, toggleSide,
     tutorialHint, savedWithResidents, tutorialSaveCount: tutorialSaves.current.get(current) ?? 0,
     isExample, openExample, leaveExample,
-    selected, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
+    selected, inspectAt, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
     facility, setFacility, selectedFacility, modern, powerItem, choosePowerItem, waterItem, chooseWaterItem,
     utility, removeLine, setRemoveLine, lineOrigin, estimate, message, zoom, grabbing,

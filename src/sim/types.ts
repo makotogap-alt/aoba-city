@@ -1,13 +1,15 @@
+import type { MagicAmounts, MagicFacilityKind, MagicOverlay, MagicState } from './MagicConfig'
+
 export interface Point { x: number; y: number }
 export type Terrain = 'grass' | 'forest' | 'sand' | 'water'
 export type ZoneKind = 'residential' | 'commercial' | 'industrial'
 export type Density = 'auto' | 'low' | 'medium' | 'high'
 export type RoadKind = 'street' | 'cobble' | 'avenue' | 'arcane' | 'bridge' | 'elevated' | 'tunnel'
 export type UtilityKind = 'powerLine' | 'waterPipe'
-export type FacilityKind = 'power' | 'water' | 'sewage' | 'waste' | 'school' | 'hospital' | 'police' | 'fire' | 'park'
-export type ScenicKind = 'harbor' | 'hall' | 'boathouse' | 'farm' | 'cottage' | 'greenhouse' | 'plaza' | 'lighthouse'
+export type FacilityKind = 'power' | 'water' | 'sewage' | 'waste' | 'school' | 'hospital' | 'police' | 'fire' | 'park' | 'farm' | MagicFacilityKind
+export type ScenicKind = 'harbor' | 'hall' | 'boathouse' | 'cottage' | 'greenhouse' | 'plaza' | 'lighthouse'
 export type BuildingKind = ZoneKind | FacilityKind | ScenicKind
-export type Overlay = 'none' | 'traffic' | 'power' | 'water' | 'pollution' | 'value' | 'happiness' | 'density' | 'services' | 'health' | 'crime'
+export type Overlay = 'none' | 'traffic' | 'power' | 'water' | 'pollution' | 'value' | 'happiness' | 'density' | 'services' | 'health' | 'crime' | MagicOverlay
 export type Direction = 'both' | 'forward' | 'reverse'
 export type Signal = 'auto' | 'on' | 'off'
 export type Speed = 0 | 1 | 2 | 4
@@ -55,6 +57,7 @@ export interface Building {
   name?: string
   entrance?: Point
   scenic?: boolean
+  manaStock?: MagicAmounts
 }
 export type MapLayout = 'coastal' | 'diorama'
 
@@ -142,6 +145,7 @@ export interface GameState {
   roadRevision: number
   terrainRevision: number
   incidents?: IncidentState
+  magic?: MagicState
 }
 export interface ActionResult { ok: boolean; message: string; cost?: number }
 export interface RoadOptions { kind: RoadKind; speed?: number; direction?: Direction; signal?: Signal }

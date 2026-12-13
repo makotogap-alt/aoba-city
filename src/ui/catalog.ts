@@ -1,10 +1,11 @@
 import {
   Activity, Binoculars, Building2, BusFront, CarFront, ChartNoAxesColumnIncreasing, CircleHelp,
-  Construction, Droplets, Footprints, Layers3, Map as MapIcon,
-  HeartPulse, MapPin, Mountain, MousePointer2, Route, Shield, Smile, Wind, Zap,
+  Construction, Droplets, Flame, Footprints, Gem, Layers3, Map as MapIcon,
+  HeartPulse, MapPin, Mountain, MousePointer2, Route, Shield, Smile, Sprout, Wind, Zap,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Overlay, Tool } from '../sim/types'
+import { activeAttributes, MAGIC_ATTRIBUTES } from '../sim/MagicConfig'
 
 export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string }[] = [
   { id: 'select', title: '選択', icon: MousePointer2, key: 'Q' },
@@ -19,6 +20,7 @@ export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string 
 ]
 
 export const zoneKinds = ['residential', 'commercial', 'industrial'] as const
+const elementIcons: Partial<Record<keyof typeof MAGIC_ATTRIBUTES, LucideIcon>> = { FIRE: Flame, WATER: Droplets, WOOD: Sprout }
 export const overlays: { id: Overlay; title: string; icon: LucideIcon; caption?: string }[] = [
   { id: 'none', title: '標準', icon: MapIcon },
   { id: 'traffic', title: '交通量', icon: CarFront, caption: '交通量　少 → 多' },
@@ -31,8 +33,13 @@ export const overlays: { id: Overlay; title: string; icon: LucideIcon; caption?:
   { id: 'health', title: '医療', icon: HeartPulse, caption: '診療の必要性が高い地点ほど濃く表示' },
   { id: 'crime', title: '治安', icon: Shield, caption: '事件対応の必要性が高い地点ほど濃く表示' },
   { id: 'services', title: '公共サービス', icon: Activity, caption: 'サービスの充足度　低 → 高' },
+  ...activeAttributes.map(kind => ({ id: `essence-${kind}` as const, title: `${MAGIC_ATTRIBUTES[kind].label}魔素分布`, icon: elementIcons[kind] ?? Gem, caption: '明るい地点ほど採取しやすい' })),
+  { id: 'manaNetwork', title: '魔導管の接続', icon: Zap, caption: '網ごとに色分け。点線は属性魔力なし' },
+  { id: 'manaRange', title: '魔導塔の供給範囲', icon: Gem, caption: '範囲は半径8マス。点線は準備中' },
+  ...activeAttributes.map(kind => ({ id: `manaSupply-${kind}` as const, title: `${MAGIC_ATTRIBUTES[kind].label}魔力の供給`, icon: elementIcons[kind] ?? Gem, caption: '橙の点線は不足している施設' })),
+  { id: 'manaShortage', title: '魔力不足の施設', icon: Wind, caption: '橙の枠を選ぶと不足の理由を表示' },
 ]
 export const panelIcons = { stats: Activity, help: CircleHelp, inspect: Binoculars, walk: Footprints }
 export const number = (value: number) => Math.round(value).toLocaleString('ja-JP')
-export const currency = (value: number) => `¥${number(value)}`
-export const signedCurrency = (value: number) => `${value < 0 ? '−' : '+'}¥${number(Math.abs(value))}`
+export const currency = (value: number) => `${number(value)} G`
+export const signedCurrency = (value: number) => `${value < 0 ? '−' : '+'}${currency(Math.abs(value))}`

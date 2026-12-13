@@ -209,7 +209,7 @@ export function Tutorial({ city, onClose }: { city: CityController; onClose: () 
     case 'utilitySites':
       step = power
         ? facilityStep('water', '街で使う水をくみ上げよう', city.modern ? '取水の塔は海・川・湖のそばに建てます。' : '取水の塔から周辺の街に水を送ります。')
-        : facilityStep('power', '魔導塔を建てて魔力を届けよう', '住宅や診療所でも使う魔力をつくります。')
+        : facilityStep('power', '基礎魔力炉を建てて暮らしを支えよう', '住宅や診療所で使う基礎魔力をつくります。')
       break
     case 'open': {
       const days = Math.max(0, ...[home, shop, police, hospital, power, water].map(building => (building?.readyAt ?? day) - day))

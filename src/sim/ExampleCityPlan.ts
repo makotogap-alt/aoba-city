@@ -5,7 +5,7 @@ type Route = readonly [RoadKind, Coordinate, Coordinate, ...Coordinate[]]
 type Block = { kind: ZoneKind; density: Exclude<Density, 'auto'> }
 type Grid = { columns: readonly number[]; rows: readonly number[]; blocks: ReadonlyArray<ReadonlyArray<Block | null>> }
 type CivicSite = readonly [FacilityKind, string, Coordinate]
-type Landmark = readonly [ScenicKind, string, Coordinate, Coordinate]
+type Landmark = readonly [ScenicKind | 'farm', string, Coordinate, Coordinate]
 
 const houses: Block = { kind: 'residential', density: 'low' }
 const apartments: Block = { kind: 'residential', density: 'medium' }
@@ -24,6 +24,7 @@ export const exampleDistricts = [
   { name: 'ルーン港・灯塔島', center: { x: 83, y: 35 }, label: { name: 'ルーン港', x: 83, y: 42 } },
   { name: '銀枝川南の街', center: { x: 29, y: 85 }, label: { name: '南岸', x: 30, y: 79 } },
   { name: '南浜の炉工房', center: { x: 71, y: 87 }, label: { name: '南浜', x: 73, y: 77 } },
+  { name: '南浜の魔導網', center: { x: 62, y: 83 } },
 ]
 
 export const streetGrids: readonly Grid[] = [

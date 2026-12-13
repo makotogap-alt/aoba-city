@@ -1,5 +1,6 @@
 import { isReady } from './BuildingSystem'
 import { POLLUTION_CONFIG, isZoneKind } from './config'
+import type { MagicEffects } from './MagicSystem'
 import { utilityNetwork } from './UtilitySystem'
 import type { Building, CityMap, GameState } from './types'
 
@@ -51,8 +52,11 @@ function emit(map: CityMap, building: Building, radius: number, soil: number, ru
   }
 }
 
-export function advancePollution(state: GameState) {
-  if (state.map.layout !== 'diorama') return
+export function advancePollution(state: GameState, magic?: MagicEffects) {
+  if (state.map.layout !== 'diorama') {
+    if (magic?.size) applyMagicPollution(state.map, magic)
+    return
+  }
   const { map } = state
   agePollution(map)
   const { at } = utilityNetwork(state)
@@ -75,5 +79,16 @@ export function advancePollution(state: GameState) {
       const load = sanitation * Math.min(1, building.occupants / 10)
       emit(map, building, 2, .013 * load * (1 - garbage), .025 * load * (1 - sewage))
     }
+  }
+  if (magic?.size) applyMagicPollution(map, magic)
+}
+
+function applyMagicPollution(map: CityMap, magic: MagicEffects) {
+  for (const [index, { pollution, forest }] of magic) {
+    const tile = map.tiles[index]
+    const remaining = Math.max(0, Math.min(1, (tile.pollution ?? 0) + pollution))
+    if (remaining > cutoff || pollution > 0) tile.pollution = remaining
+    else delete tile.pollution
+    if (forest) tile.forest = Math.max(0, Math.min(1, tile.forest + forest))
   }
 }

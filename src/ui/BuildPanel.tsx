@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import { availableParcels, ownedParcels, parcelCount } from '../sim/MapSystem'
-import { Brush, Building2, ChevronRight, Hand, MapPinned, Route, SlidersHorizontal, SquareDashed, Workflow, X } from 'lucide-react'
+import { Brush, Building2, ChevronRight, Gem, Hand, MapPinned, Route, SlidersHorizontal, SquareDashed, Workflow, X } from 'lucide-react'
 import { DENSITIES, FACILITIES, INCIDENT_CONFIG, ROADS, UTILITY_LINES, ZONES } from '../sim/config'
 import type { Density, FacilityKind, RoadKind, ZoneKind } from '../sim/types'
+import { isGenerator, MAGIC_ATTRIBUTES, MAGIC_GENERATORS, MANA_STORAGE_CAPACITY } from '../sim/MagicConfig'
 import { ZONE_PALETTE } from '../visual/CityPalette'
 import { currency, toolList, zoneKinds } from './catalog'
 import type { CityController } from './useCity'
@@ -53,19 +54,26 @@ function ZoneSettings({ city }: { city: CityController }) {
 function FacilitySettings({ city }: { city: CityController }) {
   const active = city.selectedFacility
   const spec = FACILITIES[active]
+  const generator = isGenerator(active) ? MAGIC_GENERATORS[active] : undefined
   const incidentService = active === 'hospital' || active === 'police' ? INCIDENT_CONFIG.local[active] : undefined
   const networked = city.modern && (active === 'power' || active === 'water' || active === 'sewage')
   return <>
     <dl className="facility-details">
       <div><dt>建設費</dt><dd>{currency(spec.cost)}</dd></div>
       <div><dt>月間維持費</dt><dd>{currency(spec.upkeep)}</dd></div>
-      {!networked && <div><dt>範囲</dt><dd>{spec.range} マス{incidentService && '（道路沿い）'}</dd></div>}
-      <div><dt>{incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>
+      {!networked && spec.range > 0 && <div><dt>{generator ? '採取半径' : '範囲'}</dt><dd>{spec.range} マス{incidentService && '（道路沿い）'}</dd></div>}
+      {spec.capacity > 0 && <div><dt>{generator ? '基礎生成／日' : incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>}
+      {generator && <div><dt>必要労働者</dt><dd>{generator.workers} 人</dd></div>}
+      {active === 'manaStorage' && <div><dt>貯蔵容量</dt><dd>各属性 {MANA_STORAGE_CAPACITY}</dd></div>}
     </dl>
     {incidentService && <p className="panel-copy">空き地にカーソルを合わせると、道路を通って対応できる範囲を確認できます。</p>}
-    {networked && <p className="panel-copy">{active === 'power' ? '魔導塔の敷地に魔導管をつなぎ、建物のそばまで延ばします。' : active === 'water'
-      ? '海・川・湖に面した陸地に建てます。魔導管で魔力を届け、水道管で配水します。'
-      : '魔導管と水道管をつなぐと、同じ配管の建物から出る下水を処理します。'}</p>}
+    {networked && <p className="panel-copy">{active === 'power' ? '基礎魔力炉に魔導管をつなぎ、建物のそばまで延ばします。' : active === 'water'
+      ? '海・川・湖に面した陸地に建てます。魔力を届け、水道管で配水します。'
+      : '魔力を届けて水道管につなぐと、同じ配管の建物から出る下水を処理します。'}</p>}
+    {generator && <button className="solid wide" onClick={() => city.setOverlay(`essence-${generator.attribute}`)}>{MAGIC_ATTRIBUTES[generator.attribute].label}魔素の分布を表示</button>}
+    {active === 'manaTower' && <p className="panel-copy">生成施設と魔導管でつなぐと、半径8マスの建物に供給します。</p>}
+    {active === 'manaStorage' && <p className="panel-copy">同じ魔導網の余剰を蓄え、不足時に放出します。</p>}
+    {active === 'magicFarm' && <p className="panel-copy">水と木の魔力を使う成長魔法で食料を生産します。</p>}
     {city.modern && active === 'waste' && <p className="panel-copy">ごみを回収します。処理場の周りは汚染が進むため、住宅や取水場所から離して置きます。</p>}
   </>
 }
@@ -77,9 +85,9 @@ function LineSettings({ city }: { city: CityController }) {
       <button aria-pressed={city.removeLine} onClick={() => { city.clearGesture(); city.setRemoveLine(true) }}>撤去</button>
     </div>
     <p className="panel-copy">{city.utility === 'powerLine'
-      ? '魔導塔から建物のそばまで、途切れずにつなぎます。水面は橋や高架道路に沿って渡れます。'
+      ? '生成施設・魔導塔・貯蔵庫を魔導管でつなぎます。斜めに敷設でき、水面は橋や高架道路に沿って渡れます。'
       : '取水の塔や浄化庭園から建物のそばまでつなぎます。道路と重ねたり、水面の下を通したりできます。'}</p>
-    <button className="solid wide" onClick={() => city.setOverlay(city.utility === 'powerLine' ? 'power' : 'water')}>供給範囲を表示</button>
+    <button className="solid wide" onClick={() => city.setOverlay(city.utility === 'powerLine' ? 'manaNetwork' : 'water')}>接続を表示</button>
   </>
 }
 
@@ -129,11 +137,15 @@ function BuildChoice({ city }: { city: CityController }) {
         {zoneKinds.map(kind => <option value={kind} key={kind}>{ZONES[kind].label}</option>)}
       </select>
     case 'power':
-      return city.modern ? <select className="build-choice" aria-label="魔力設備の種類" value={city.powerItem}
+      return <select className="build-choice" aria-label="魔力設備の種類" value={city.powerItem}
         onChange={event => city.choosePowerItem(event.target.value as typeof city.powerItem)}>
-        <option value="power">{FACILITIES.power.label}</option>
-        <option value="powerLine">{UTILITY_LINES.powerLine.label}</option>
-      </select> : null
+        <optgroup label="属性魔力の生成">{(['manaFire', 'manaWater', 'manaWood'] as const).map(kind => <option key={kind} value={kind}>{FACILITIES[kind].label}</option>)}</optgroup>
+        <optgroup label="供給と貯蔵">
+          <option value="powerLine">{UTILITY_LINES.powerLine.label}</option>
+          {(['manaTower', 'manaStorage'] as const).map(kind => <option key={kind} value={kind}>{FACILITIES[kind].label}</option>)}
+        </optgroup>
+        <optgroup label="農業と基礎設備">{(['farm', 'magicFarm', 'power'] as const).map(kind => <option key={kind} value={kind}>{FACILITIES[kind].label}</option>)}</optgroup>
+      </select>
     case 'water':
       return <select className="build-choice" aria-label="水道設備の種類" value={city.modern ? city.waterItem : city.selectedFacility}
         onChange={event => city.chooseWaterItem(event.target.value as typeof city.waterItem)}>
@@ -203,13 +215,14 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
       <button className="close-small" type="button" title="建設ツールを終了" aria-label="建設ツールを終了" onClick={() => city.chooseTool('select')}><X size={17} /></button>
     </header>
     {(instruction || cost) && <div className={`build-status${invalid ? ' invalid' : ''}`}>
-      <span>{instruction}</span>{cost && <output className="cost-chip" aria-label="建設費" aria-live="off">{cost}</output>}
+      <span>{instruction}{city.estimate?.manaQuality !== undefined && ` · 周辺魔素 ${Math.round(city.estimate.manaQuality)}%`}</span>{cost && <output className="cost-chip" aria-label="建設費" aria-live="off">{cost}</output>}
     </div>}
     {city.tool !== 'bulldoze' && <div className="build-details" id={detailsId} hidden={!expanded}>
       {city.tool === 'road' && <RoadSettings city={city} />}
       {city.tool === 'zone' && <ZoneSettings city={city} />}
       {city.utility && <LineSettings city={city} />}
       {facilityTool && <FacilitySettings city={city} />}
+      {city.tool === 'power' && <button className="side-footer wide" onClick={() => city.setSide('magic')}><Gem size={15} />魔導管理を開く</button>}
       {city.tool === 'terrain' && <LandPanel city={city} />}
       {city.tool === 'transit' && <div className="transit-rows">
         {['バス', '鉄道', '地下鉄'].map(label => <div key={label}><ChevronRight size={14} />{label}<span>未実装</span></div>)}

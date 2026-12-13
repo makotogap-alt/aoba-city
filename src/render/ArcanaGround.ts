@@ -1,4 +1,5 @@
 import { tileAt } from '../sim/MapSystem'
+import { isCrystalVein } from '../sim/ManaResources'
 import { ROAD_DIRECTIONS } from '../sim/RoadSystem'
 import type { Bounds, CityMap, GameState, Point, Road, Tile } from '../sim/types'
 import { arcana } from './ArcanaPalette'
@@ -20,7 +21,7 @@ interface ChunkRoadLayer { art?: RoadArt; tunnel?: Path2D; lights: Point[]; magi
 function groundKind(tile: Tile, x: number, y: number, seed: number): GroundKind {
   if (tile.terrain === 'water' || tile.terrain === 'sand') return tile.terrain
   const region = pixelSeed(Math.floor(x / 7), Math.floor(y / 7), seed ^ 811)
-  if (region > .91 && tile.elevation > 10) return 'ore'
+  if (isCrystalVein(x, y, seed, tile.elevation)) return 'ore'
   if (region > .79 && tile.elevation > 13) return 'rock'
   if (tile.terrain === 'forest') return 'woodland'
   return region < .11 && tile.elevation > 3 ? 'earth' : 'grass'

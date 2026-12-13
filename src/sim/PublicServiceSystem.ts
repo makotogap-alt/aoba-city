@@ -7,9 +7,8 @@ export { createIncidentCoverageReader } from './IncidentRouting'
 type ServiceIndex = Record<FacilityKind, Building[]>
 
 export function servicesInOperation(state: GameState): ServiceIndex {
-  const services: ServiceIndex = {
-    power: [], water: [], sewage: [], waste: [], school: [], hospital: [], police: [], fire: [], park: [],
-  }
+  const services = {} as ServiceIndex
+  for (const kind of Object.keys(FACILITIES) as FacilityKind[]) services[kind] = []
   for (const building of state.buildings) {
     if (!isFacilityKind(building.kind) || !isReady(building, state.day) || !building.entrance) continue
     services[building.kind].push(building)
@@ -19,6 +18,7 @@ export function servicesInOperation(state: GameState): ServiceIndex {
 
 export function coveredFraction(services: ServiceIndex, kind: FacilityKind, point: Point, demand: number): number {
   const spec = FACILITIES[kind]
+  if (!spec.range) return 0
   let capacity = 0
   for (const facility of services[kind]) {
     const dx = point.x - facility.x - (facility.width - 1) / 2

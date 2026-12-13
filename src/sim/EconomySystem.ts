@@ -1,12 +1,14 @@
 import { isReady } from './BuildingSystem'
 import { FACILITIES, GAME_CONFIG, INCIDENT_CONFIG, ROADS, TAX_BASE, UTILITY_LINES, isFacilityKind, isZoneKind } from './config'
 import { createBuildingIncidentReader } from './IncidentStatus'
+import { magicSnapshot } from './MagicSystem'
 import { populationMetrics } from './PopulationSystem'
 import type { GameState, Metrics, ZoneKind } from './types'
 
 export function calculateMetrics(state: GameState, congestion = 0): Metrics {
   const population = populationMetrics(state, congestion)
   const readIncidents = createBuildingIncidentReader(state)
+  const magic = magicSnapshot(state)
   const pending: Record<ZoneKind, number> = { residential: 0, commercial: 0, industrial: 0 }
   const readyCapacity: Record<ZoneKind, number> = { residential: 0, commercial: 0, industrial: 0 }
   let taxIncome = 0
@@ -35,7 +37,8 @@ export function calculateMetrics(state: GameState, congestion = 0): Metrics {
     }
     const activity = 1 - local.healthImpact * INCIDENT_CONFIG.effects.illnessTaxRevenue
       - local.safetyImpact * INCIDENT_CONFIG.effects.crimeTaxRevenue
-    taxIncome += building.occupants * TAX_BASE[building.kind] * state.taxes[building.kind] * activity / 100
+    const output = building.kind === 'residential' ? 1 : 1 + .22 * (magic.buildings.get(building.id)?.fulfillment ?? 0)
+    taxIncome += building.occupants * TAX_BASE[building.kind] * state.taxes[building.kind] * activity * output / 100
   }
 
   const people = population.population

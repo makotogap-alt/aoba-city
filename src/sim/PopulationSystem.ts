@@ -2,6 +2,7 @@ import { isReady } from './BuildingSystem'
 import { GAME_CONFIG, INCIDENT_CONFIG } from './config'
 import { localEnvironment } from './EnvironmentSystem'
 import { createBuildingIncidentReader } from './IncidentStatus'
+import { magicSnapshot } from './MagicSystem'
 import { coveredFraction, createIncidentCoverageReader, serviceCoverage, servicesInOperation } from './PublicServiceSystem'
 import { utilityNetwork } from './UtilitySystem'
 import type { Building, GameState } from './types'
@@ -17,6 +18,7 @@ export function migrate(state: GameState, congestion: number): void {
   const readIncidents = createBuildingIncidentReader(state)
   const modern = state.map.layout === 'diorama'
   const utility = utilityNetwork(state)
+  const magic = magicSnapshot(state)
   const jobs = state.buildings.reduce((total, building) => {
     if ((building.kind === 'commercial' || building.kind === 'industrial') && open(building, state)) return total + building.capacity
     return total
@@ -24,10 +26,10 @@ export function migrate(state: GameState, congestion: number): void {
   const housing = state.buildings.reduce((total, building) => {
     return building.kind === 'residential' && open(building, state) ? total + building.capacity : total
   }, 0)
-  const opportunity = clamp(jobs / Math.max(8, housing * GAME_CONFIG.workforceRatio))
+  const opportunity = clamp((jobs + magic.workersRequired) / Math.max(8, housing * GAME_CONFIG.workforceRatio))
   const attraction = clamp(0.43 + opportunity * 0.51 + (state.metrics.happiness - 58) * 0.007
     - (state.taxes.residential - 10) * 0.026 - congestion * 0.18, 0.05, 1)
-  const workers = state.metrics.employed + state.metrics.unemployed
+  const workers = Math.max(0, state.metrics.employed + state.metrics.unemployed - magic.workersAssigned)
   const localWork = clamp(workers / Math.max(1, jobs), 0, 1)
   for (const building of state.buildings) {
     if (building.kind !== 'residential' && building.kind !== 'commercial' && building.kind !== 'industrial') continue
@@ -79,7 +81,9 @@ export function populationMetrics(state: GameState, congestion: number) {
   }
   const workforce = Math.max(0, Math.floor(population * GAME_CONFIG.workforceRatio)
     - Math.round(sickResidents * GAME_CONFIG.workforceRatio * effects.illnessAbsenceRate))
-  const employed = Math.min(workforce, filled)
+  const magic = magicSnapshot(state)
+  jobs += magic.workersRequired
+  const employed = Math.min(workforce, filled + magic.workersAssigned)
   const unemployed = workforce - employed
   const services = servicesInOperation(state)
   const hospitalCoverage = createIncidentCoverageReader(state, 'hospital')
@@ -103,7 +107,8 @@ export function populationMetrics(state: GameState, congestion: number) {
     const shortfall = 1 - (utilities.power + utilities.water) / 2
     const residents = building.occupants
     const incidents = readIncidents(building.id, residents)
-    comfort += residents * (72 + convenience * 9 + park * 7 + local.value * 8 - local.pollution * 27 - scarcity * shortfall * 19
+    const manaComfort = 6 * (magic.buildings.get(building.id)?.fulfillment ?? 0)
+    comfort += residents * (72 + convenience * 9 + park * 7 + local.value * 8 + manaComfort - local.pollution * 27 - scarcity * shortfall * 19
       - incidents.healthImpact * effects.illnessHappiness - incidents.safetyImpact * effects.crimeHappiness)
     const sanitation = modern ? (1 - utilities.garbage) * scarcity * 8 + utilities.waterContamination * 33 : 0
     health += residents * (78 - local.pollution * 30 - scarcity * (2 - utilities.water - utilities.sewage) * 10 - sanitation
@@ -112,7 +117,8 @@ export function populationMetrics(state: GameState, congestion: number) {
     power += residents * utilities.power
     water += residents * utilities.water
   }
-  const happiness = population ? comfort / population - (unemployed / Math.max(1, workforce)) * 16
+  const foodBenefit = 4 * clamp(magic.food / Math.max(1, population))
+  const happiness = population ? comfort / population + foodBenefit - (unemployed / Math.max(1, workforce)) * 16
     - (state.taxes.residential - 10) * 1.1 - congestion * 15 : 72
   return {
     population, housing, jobs, employed, unemployed,

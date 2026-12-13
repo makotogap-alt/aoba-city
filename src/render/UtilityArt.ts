@@ -1,12 +1,12 @@
 import { tileAt } from '../sim/MapSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
-import type { GameState, Point, UtilityKind } from '../sim/types'
+import { utilityDirections } from '../sim/UtilityTopology'
+import type { GameState, UtilityKind } from '../sim/types'
 
 export const utilityColor: Record<UtilityKind, string> = { powerLine: '#9770c9', waterPipe: '#147394' }
 
 type Lines = { live: Path2D; idle: Path2D; nodes: Path2D }
 const geometry = new WeakMap<ReturnType<typeof utilityNetwork>, Partial<Record<UtilityKind, Lines>>>()
-const directions: readonly Point[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }]
 
 function networkPaths(state: GameState, kind: UtilityKind) {
   const utility = utilityNetwork(state)
@@ -20,6 +20,7 @@ function networkPaths(state: GameState, kind: UtilityKind) {
   const live = new Path2D()
   const idle = new Path2D()
   const nodes = new Path2D()
+  const directions = utilityDirections(kind).filter(step => step.y > 0 || (step.y === 0 && step.x > 0))
   for (const point of utility.lines(kind)) {
     const { x, y } = point
     const line = utility.activeLine(kind, point) ? live : idle

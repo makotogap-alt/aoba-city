@@ -1,4 +1,5 @@
 import { DAYS_PER_MONTH } from './TimeSystem'
+import { MAGIC_GENERATORS, MANA_TOWER_RANGE } from './MagicConfig'
 import type { Building, BuildingKind, Density, FacilityKind, IncidentFacilityKind, IncidentKind, RoadKind, ScenicKind, UtilityKind, ZoneKind } from './types'
 
 export const GAME_CONFIG = {
@@ -66,15 +67,15 @@ export const INCIDENT_CONFIG = {
 export const TAX_BASE: Record<ZoneKind, number> = { residential: 105, commercial: 186, industrial: 160 }
 
 export const UTILITY_LINES: Record<UtilityKind, { label: string; cost: number; upkeep: number }> = {
-  powerLine: { label: '魔導管', cost: 24, upkeep: 1 },
+  powerLine: { label: '魔導管', cost: 15, upkeep: 1 },
   waterPipe: { label: '水道管', cost: 18, upkeep: 1 },
 }
 
 export const UTILITY_CONFIG = {
   privatePowerDemand: { residential: 1, commercial: 1.3, industrial: 2.2 },
   privateWaterDemand: { residential: 1, commercial: 1, industrial: 1.5 },
-  facilityPowerDemand: { power: 0, water: 26, sewage: 20, waste: 18, hospital: 15, school: 9, police: 6, fire: 6, park: 0 },
-  facilityWaterDemand: { power: 0, water: 0, sewage: 0, waste: 0, hospital: 12, school: 8, police: 4, fire: 5, park: 0 },
+  facilityPowerDemand: { power: 0, water: 26, sewage: 20, waste: 18, hospital: 15, school: 9, police: 6, fire: 6, park: 0 } as Partial<Record<FacilityKind, number>>,
+  facilityWaterDemand: { power: 0, water: 0, sewage: 0, waste: 0, hospital: 12, school: 8, police: 4, fire: 5, park: 0 } as Partial<Record<FacilityKind, number>>,
 } as const
 
 export const POLLUTION_CONFIG = {
@@ -121,19 +122,26 @@ export interface FacilitySpec {
 }
 
 export const FACILITIES: Record<FacilityKind, FacilitySpec> = {
-  power: { label: '魔導塔', cost: 3_500, upkeep: 135, range: 28, capacity: 650, width: 2, height: 2 },
+  power: { label: '基礎魔力炉', cost: 3_500, upkeep: 135, range: 28, capacity: 650, width: 2, height: 2 },
   water: { label: '取水の塔', cost: 2_700, upkeep: 105, range: 24, capacity: 540, width: 2, height: 2 },
   sewage: { label: '浄化庭園', cost: 2_400, upkeep: 90, range: 23, capacity: 500, width: 2, height: 2 },
-  waste: { label: '火の炉', cost: 1_800, upkeep: 85, range: 22, capacity: 440, width: 2, height: 2 },
+  waste: { label: 'ごみ焼却炉', cost: 1_800, upkeep: 85, range: 22, capacity: 440, width: 2, height: 2 },
   school: { label: '魔導学院', cost: 2_200, upkeep: 110, range: 14, capacity: 260, width: 2, height: 2 },
   hospital: { label: '診療所', cost: 3_200, upkeep: 140, range: 17, capacity: 420, width: 2, height: 2 },
   police: { label: '衛兵詰所', cost: 1_400, upkeep: 80, range: 15, capacity: 280, width: 1, height: 1 },
   fire: { label: '消火隊詰所', cost: 1_450, upkeep: 85, range: 15, capacity: 260, width: 1, height: 1 },
-  park: { label: '森の祭壇', cost: 550, upkeep: 22, range: 9, capacity: 210, width: 2, height: 2 },
+  park: { label: '森の庭園', cost: 550, upkeep: 22, range: 9, capacity: 210, width: 2, height: 2 },
+  manaFire: { label: '火の炉', cost: 800, upkeep: 80, range: MAGIC_GENERATORS.manaFire.range, capacity: MAGIC_GENERATORS.manaFire.output, width: 3, height: 3 },
+  manaWater: { label: '水の塔', cost: 700, upkeep: 70, range: MAGIC_GENERATORS.manaWater.range, capacity: MAGIC_GENERATORS.manaWater.output, width: 3, height: 3 },
+  manaWood: { label: '森の祭壇', cost: 750, upkeep: 75, range: MAGIC_GENERATORS.manaWood.range, capacity: MAGIC_GENERATORS.manaWood.output, width: 3, height: 3 },
+  manaTower: { label: '魔導塔', cost: 400, upkeep: 40, range: MANA_TOWER_RANGE, capacity: 0, width: 2, height: 2 },
+  manaStorage: { label: '魔力貯蔵庫', cost: 600, upkeep: 30, range: 0, capacity: 0, width: 2, height: 2 },
+  farm: { label: '農場', cost: 450, upkeep: 18, range: 0, capacity: 18, width: 3, height: 3 },
+  magicFarm: { label: '魔法農場', cost: 620, upkeep: 32, range: 0, capacity: 42, width: 3, height: 3 },
 }
 
 const SCENERY: Record<ScenicKind, string> = {
-  harbor: '波止場', hall: '市庁舎', boathouse: '船小屋', farm: '農園',
+  harbor: '波止場', hall: '市庁舎', boathouse: '船小屋',
   cottage: '海辺の別荘', greenhouse: '温室', plaza: '広場', lighthouse: '灯台',
 }
 

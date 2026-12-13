@@ -1,5 +1,6 @@
 import type { Bounds, Building, CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
 import { utilityNetwork } from '../sim/UtilitySystem'
+import { isMagicOverlay } from '../sim/MagicConfig'
 import { createIncidentCoverageReader } from '../sim/IncidentRouting'
 import { tileAt } from '../sim/MapSystem'
 import { CHUNK_SIZE, GroundCache } from './ArcanaGround'
@@ -14,6 +15,7 @@ import { drawTrafficFlow, trafficFlowPaths } from './RoadArt'
 import { drawDemolition, drawPlayableBounds, drawPreview, drawRoadOrigin, drawSelection, drawZones, paintCoverageOverlay } from './SceneArt'
 import { drawTutorialHint } from './TutorialArt'
 import { drawUtilityLines } from './UtilityArt'
+import { drawMagicBuildRange, drawMagicNetworks, drawMagicStatus, drawTowerRanges, paintEssence } from './MagicArt'
 import { arcana } from './ArcanaPalette'
 
 export type { ViewMode } from './CameraProjection'
@@ -344,7 +346,8 @@ export class RenderSystem {
       this.heatStamp = key
       this.heat.canvas.width = area.width
       this.heat.canvas.height = area.height
-      paintCoverageOverlay(this.heat.ctx, state, overlay, congestion, area)
+      if (isMagicOverlay(overlay)) paintEssence(this.heat.ctx, state, overlay, area)
+      else paintCoverageOverlay(this.heat.ctx, state, overlay, congestion, area)
     }
     this.ctx.imageSmoothingEnabled = false
     this.ctx.drawImage(this.heat.canvas, area.x, area.y, area.width, area.height)
@@ -464,7 +467,7 @@ export class RenderSystem {
 
     this.worldTransform(p, scale)
     if (detailed) drawZones(ctx, state.map, view)
-    if (overlay !== 'none' && overlay !== 'traffic') {
+    if (overlay !== 'none' && overlay !== 'traffic' && (!isMagicOverlay(overlay) || overlay.startsWith('essence-'))) {
       const x = Math.floor(view.x / 12) * 12
       const y = Math.floor(view.y / 12) * 12
       const bounds = detailed ? {
@@ -473,6 +476,8 @@ export class RenderSystem {
       } : { x: 0, y: 0, width: state.map.width, height: state.map.height }
       this.stampHeat(state, overlay, bounds, options.congestion)
     }
+    if (overlay === 'manaRange') drawTowerRanges(ctx, state)
+    if (options.preview?.construction) drawMagicBuildRange(ctx, options.preview)
     const tunnels = tool === 'road' || overlay === 'traffic'
     if (detailed) this.servicePreview(state, options.preview)
     this.artTransform(scale)
@@ -585,10 +590,10 @@ export class RenderSystem {
 
     this.worldTransform(p, scale)
     drawPlayableBounds(ctx, state.map, false, tool === 'terrain', scale)
-    if (state.map.layout === 'diorama') {
-      if (tool === 'power' || overlay === 'power') drawUtilityLines(ctx, state, 'powerLine', true)
-      if (tool === 'water' || overlay === 'water') drawUtilityLines(ctx, state, 'waterPipe', true)
-    }
+    if (overlay === 'manaNetwork') drawMagicNetworks(ctx, state)
+    else if (tool === 'power' || overlay === 'power') drawUtilityLines(ctx, state, 'powerLine', true)
+    if (state.map.layout === 'diorama' && (tool === 'water' || overlay === 'water')) drawUtilityLines(ctx, state, 'waterPipe', true)
+    if (isMagicOverlay(overlay) && (overlay === 'manaShortage' || overlay.startsWith('manaSupply-'))) drawMagicStatus(ctx, state, overlay, view)
     const incident = overlay === 'health' ? 'hospital' : overlay === 'crime' ? 'police' : undefined
     if (incident) drawIncidentMarkers(ctx, state, p, incident)
     for (const effect of options.demolitions ?? []) drawDemolition(ctx, effect, now)

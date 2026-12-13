@@ -60,13 +60,13 @@ class LotArt {
     this.motions.push({ x: point[0], y: point[1], kind })
   }
 
-  crystal(x: number, y: number, height: number, size: number, color = '#d6a4ff') {
+  crystal(x: number, y: number, height: number, size: number, color = '#d6a4ff', facets: readonly string[] = arcana.crystal) {
     const [px, py] = this.vertex(x, y, height)
     this.p.polygon([[px - size, py + 4], [px - size, py - 3], [px, py - size * 1.7],
-      [px + size, py - 2], [px + size, py + 4], [px, py + 8]], arcana.crystal[0])
+      [px + size, py - 2], [px + size, py + 4], [px, py + 8]], facets[0])
     this.p.polygon([[px - size + 1, py + 3], [px - size + 1, py - 3], [px, py - size * 1.7],
-      [px + 1, py + 2], [px, py + 7]], arcana.crystal[2])
-    this.p.polygon([[px, py - size * 1.7], [px + size, py - 2], [px + size, py + 4], [px, py + 7]], arcana.crystal[1])
+      [px + 1, py + 2], [px, py + 7]], facets[2])
+    this.p.polygon([[px, py - size * 1.7], [px + size, py - 2], [px + size, py + 4], [px, py + 7]], facets[1])
     this.p.line([px - 1, py - size + 1], [px - 2, py + 1], color)
     this.light([px, py - 2], color, 4)
     this.motion([px, py - 4], 'spark')
@@ -237,12 +237,30 @@ function paintBuilding(art: LotArt, b: BuildingArt, construction: number) {
     return
   }
 
-  if (kind === 'park' || kind === 'plaza' || kind === 'greenhouse' || kind === 'farm' || kind === 'sewage') {
+  if (kind === 'manaFire' || kind === 'manaStorage') {
+    const furnace = kind === 'manaFire'
+    const wall = furnace ? brick : purpleStone
+    art.box(lot, 3, 0, stone)
+    const body = { x: width * .2, y: depth * .19, width: width * .61, depth: depth * .6 }
+    detailedHouse(art, body, furnace ? 22 : 17, 10, { palette: wall, wall: 'stone', roof: furnace ? rust : plum, shape: 'hip' }, 1, variant)
+    if (furnace) {
+      const chimney = { x: width * .63, y: depth * .29, width: .31, depth: .32 }
+      art.box(chimney, 41, 17, brick)
+      art.ground({ ...chimney, width: .23, depth: .22 }, '#522d31', 42)
+      art.motion(vertex(chimney.x + .15, chimney.y + .16, 43), 'smoke')
+      art.crystal(width * .27, depth * .88, 10, 5, '#ffc781', ['#9a4f39', '#c0624f', '#ee9762'])
+    } else {
+      for (const [x, tint] of [[.38, '#f1b287'], [.88, '#96d3e1'], [1.38, '#abd28e']] as const) art.crystal(x, depth - .26, 7, 3, tint)
+    }
+    return
+  }
+
+  if (kind === 'park' || kind === 'plaza' || kind === 'greenhouse' || kind === 'farm' || kind === 'sewage' || kind === 'manaWood' || kind === 'magicFarm') {
     const base = { x: .12, y: .12, width: width - .24, depth: depth - .24 }
     art.ground(base, kind === 'farm' ? '#98754a' : kind === 'plaza' ? '#b4a48a' : '#778653')
     const rim = [vertex(base.x, base.y), vertex(width - .12, base.y), vertex(width - .12, depth - .12), vertex(base.x, depth - .12)]
     for (let i = 0; i < 4; i++) p.line(rim[i], rim[(i + 1) % 4], '#cabb92')
-    const isField = kind === 'farm' || kind === 'greenhouse'
+    const isField = kind === 'farm' || kind === 'greenhouse' || kind === 'magicFarm'
     for (let i = 1; i < width * 5; i++) {
       const x = i * .2
       if (isField) p.line(vertex(x, .23), vertex(x, depth - .25), i % 2 ? '#677144' : '#b49b58', 2)
@@ -259,13 +277,17 @@ function paintBuilding(art: LotArt, b: BuildingArt, construction: number) {
       const mill = { x: .26, y: .34, width: .64, depth: .65 }
       detailedHouse(art, mill, 14, 8, houses[2], 1, variant)
       art.motion(vertex(.58, .99, 16), 'windmill')
-    } else if (kind === 'greenhouse') {
+    } else if (kind === 'greenhouse' || kind === 'magicFarm') {
       roof(art, { x: .33, y: .34, width: width - .7, depth: .9 }, 3, 6, slate, 'gable')
+      if (kind === 'magicFarm') {
+        for (const x of [.46, width - .46]) art.crystal(x, depth - .32, 7, 4, '#c2ed9b', ['#526c54', '#718d5f', '#abc680'])
+      }
     } else {
       const center = { x: width / 2, y: depth / 2 }
       art.box({ x: center.x - .37, y: center.y - .37, width: .74, depth: .74 }, 4, 0, stone)
       art.ground({ x: center.x - .28, y: center.y - .28, width: .56, depth: .56 }, '#5c938a', 5)
       if (kind === 'park') art.crystal(center.x, center.y, 10, 4)
+      else if (kind === 'manaWood') art.crystal(center.x, center.y, 16, 7, '#c2ed9b', ['#526c54', '#718d5f', '#abc680'])
       else {
         art.box({ x: center.x - .1, y: center.y - .1, width: .2, depth: .2 }, 11, 4, stone)
         art.motion(vertex(center.x, center.y, 12), 'fountain')
@@ -290,14 +312,15 @@ function paintBuilding(art: LotArt, b: BuildingArt, construction: number) {
     return
   }
 
-  if (kind === 'power' || kind === 'water' || kind === 'lighthouse') {
+  if (kind === 'power' || kind === 'water' || kind === 'lighthouse' || kind === 'manaTower' || kind === 'manaWater') {
     const tower = { x: width * .24, y: depth * .23, width: width * .51, depth: depth * .52 }
-    const profile = kind === 'power' ? houses[5] : houses[1]
-    const towerHeight = kind === 'power' ? 39 : kind === 'water' ? 28 : 43
+    const profile = kind === 'power' || kind === 'manaTower' ? houses[5] : houses[1]
+    const towerHeight = kind === 'manaTower' ? 31 : kind === 'power' ? 39 : kind === 'water' ? 28 : 43
     art.box(lot, 3, 0, stone)
     detailedHouse(art, tower, towerHeight, 12, { ...profile, shape: 'spire' }, 3, variant)
     const top = towerHeight + 13
-    art.crystal(width * .5, depth * .49, top, kind === 'power' ? 7 : 5, kind === 'water' ? '#bdebf0' : '#e4acff')
+    if (kind === 'manaWater') art.crystal(width * .5, depth * .49, top, 7, '#bae8f3', ['#467488', '#6098a9', '#92c6c9'])
+    else art.crystal(width * .5, depth * .49, top, kind === 'power' ? 7 : 5, kind === 'water' ? '#bdebf0' : '#e4acff')
     for (const [x, y] of [[.25, .29], [width - .23, depth - .23]]) {
       art.box({ x, y, width: .13, depth: .13 }, 4, 0, stone)
       art.light(vertex(x, y, 5), '#bb96ef')

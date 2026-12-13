@@ -1,12 +1,13 @@
 import { INCIDENT_CONFIG } from './config'
 import { createBuildingIncidentReader } from './IncidentStatus'
+import type { MagicOverlay } from './MagicConfig'
 import { coveredFraction, createIncidentCoverageReader, serviceCoverage, servicesInOperation } from './PublicServiceSystem'
 import { utilityNetwork } from './UtilitySystem'
 import { tileAt } from './MapSystem'
 import type { GameState, Overlay, Point } from './types'
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
-type Indicator = Exclude<Overlay, 'none'>
+type Indicator = Exclude<Overlay, 'none' | MagicOverlay>
 type IndicatorValues = Record<Indicator, number>
 
 export interface LocalEnvironment {

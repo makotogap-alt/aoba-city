@@ -1,9 +1,11 @@
 import { FACILITIES, ROADS, ZONES } from './config'
 import { mapTile, parcelById, unlockDiorama } from './MapSystem'
 import { emptyIncidentState } from './IncidentStatus'
+import { attributeKeys, defaultPriority, MAGIC_ATTRIBUTES, MANA_STORAGE_CAPACITY, type MagicState } from './MagicConfig'
+import { ensureMagic, manaCapacity } from './ManaResources'
 import type { ActionResult, GameState, Tile } from './types'
 
-const VERSION = 2
+const VERSION = 3
 const STORAGE_KEY = 'aoba-city-save-v1'
 const DATABASE_MARKER = 'arcana-indexed-save'
 export const MAX_SAVE_SIZE = 64_000_000
@@ -58,6 +60,9 @@ function validBuilding(building: unknown, width: number, height: number): buildi
     && (building.name === undefined || text(building.name))
     && (building.entrance === undefined || coordinates(building.entrance, width, height))
     && (building.scenic === undefined || typeof building.scenic === 'boolean')
+    && (building.manaStock === undefined || (building.kind === 'manaStorage' && object(building.manaStock)
+      && Object.entries(building.manaStock).every(([kind, stock]) => ownKey(MAGIC_ATTRIBUTES, kind)
+        && number(stock) && stock >= 0 && stock <= MANA_STORAGE_CAPACITY)))
 }
 
 function validIncidents(value: unknown, day: number, width: number, height: number): boolean {
@@ -144,7 +149,41 @@ function validState(value: unknown): value is GameState {
 
 const tileFields = ['terrain', 'elevation', 'forest', 'road', 'zone', 'density', 'building', 'powerLine', 'waterPipe', 'pollution'] as const
 
-/** Save the seeded terrain implicitly and encode only modified values. */
+function packField(field: Uint8Array) {
+  let bytes = ''
+  for (let offset = 0; offset < field.length; offset += 16_384) bytes += String.fromCharCode(...field.subarray(offset, offset + 16_384))
+  return btoa(bytes)
+}
+
+function restoreMagic(value: unknown, count: number, day: number): MagicState | undefined {
+  if (!object(value) || !integer(value.lastDay, 0, day)) return
+  const { concentrations, deposits, priority, lastDay } = value
+  if (!object(concentrations) || !object(deposits) || !Array.isArray(priority) || priority.length !== defaultPriority.length
+    || !defaultPriority.every(kind => priority.includes(kind))) return
+  const fields = {} as MagicState['concentrations']
+  const resources: MagicState['deposits'] = {}
+  for (const kind of attributeKeys) {
+    const encoded = concentrations[kind]
+    if (typeof encoded !== 'string' || encoded.length !== 4 * Math.ceil(count / 3)) return
+    const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0))
+    if (bytes.length !== count || bytes.some(concentration => concentration > 100)) return
+    fields[kind] = bytes
+    const sites = deposits[kind]
+    if (sites === undefined) continue
+    if (!object(sites)) return
+    const validated: NonNullable<MagicState['deposits'][typeof kind]> = {}
+    for (const [key, site] of Object.entries(sites)) {
+      const index = Number(key)
+      if (String(index) !== key || !integer(index, 0, count - 1) || !object(site)
+        || !integer(site.day, 0, day) || !number(site.remaining) || site.remaining < 0 || site.remaining > manaCapacity(kind, bytes[index])) return
+      validated[index] = { day: site.day, remaining: site.remaining }
+    }
+    resources[kind] = validated
+  }
+  return { concentrations: fields, deposits: resources, priority, lastDay }
+}
+
+/** Save seeded terrain as deltas and store mana concentrations as one byte per tile and attribute. */
 export function serializeGame(state: GameState): string {
   const { tiles, ...map } = state.map
   const { width, height, layout } = map
@@ -160,7 +199,9 @@ export function serializeGame(state: GameState): string {
     }
     if (changed) changes.push([index, delta])
   }
-  return JSON.stringify({ version: VERSION, state: { ...state, map: { ...map, changes } } })
+  const magic = ensureMagic(state)
+  const concentrations = Object.fromEntries(attributeKeys.map(kind => [kind, packField(magic.concentrations[kind])]))
+  return JSON.stringify({ version: VERSION, state: { ...state, map: { ...map, changes }, magic: { ...magic, concentrations } } })
 }
 
 function restoreTiles(value: Fields): boolean {
@@ -191,8 +232,18 @@ export function deserializeGame(data: string): GameState | null {
   try {
     const value: unknown = JSON.parse(data)
     if (!object(value) || !object(value.state)) return null
-    if (value.version === VERSION ? !restoreTiles(value.state) : value.version !== 1) return null
+    if (value.version === VERSION || value.version === 2) {
+      if (!restoreTiles(value.state)) return null
+    } else if (value.version !== 1) return null
     if (!validState(value.state)) return null
+    if (value.version === VERSION) {
+      const magic = restoreMagic(value.state.magic, value.state.map.tiles.length, value.state.day)
+      if (!magic) return null
+      value.state.magic = magic
+    } else {
+      delete value.state.magic
+      ensureMagic(value.state)
+    }
     value.state.incidents ??= emptyIncidentState()
     value.state.expansionSavings ??= Math.max(0, value.state.history.reduce((sum, month) => sum + month.balance, 0))
     unlockDiorama(value.state.map)

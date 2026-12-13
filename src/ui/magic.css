@@ -1,0 +1,32 @@
+.mana-meta, .mana-meta label { display: flex; align-items: center; gap: 7px; }
+.mana-meta { justify-content: space-between; margin-bottom: 7px; color: #675b4a; font-size: 11px; }
+.mana-meta select { min-width: 88px; color: #493c2d; background: #f6e9ce; border: 1px solid #d1ba94; border-radius: 5px; padding: 3px 4px; }
+.mana-table { width: 100%; font-size: 12px; border-collapse: collapse; color: #473c30; font-variant-numeric: tabular-nums; }
+.mana-table thead { background: #eadbbf; }
+.mana-table td, .mana-table th { padding: 5px 4px; text-align: right; border-bottom: 1px solid #deceb0; white-space: nowrap; }
+.mana-table th:first-child { text-align: left; }
+.mana-table tbody th { font-weight: 560; color: #5b5140; }
+.mana-attribute { display: inline-flex; align-items: center; gap: 4px; }
+.mana-attribute i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px #3a281b36; }
+.mana-deficit, .facts dd.mana-deficit { color: #943f2b; font-weight: 690; }
+.mana-summary { margin-bottom: 6px; }
+.mana-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.mana-actions button, .mana-priority button { background: #eadcc0; color: #4f4637; border-radius: 5px; padding: 5px 7px; font-size: 11px; }
+.mana-actions button[aria-pressed="true"] { background: #46604b; color: #f5e7c9; }
+.mana-actions button:disabled { opacity: .42; }
+.mana-pages { align-items: center; font-size: 11px; margin-top: 4px; }
+.mana-disclosure { border-top: 1px solid #d8c6a6; margin-top: 8px; color: #5b4b36; }
+.mana-disclosure summary { padding: 6px 0 3px; font-size: 12px; cursor: pointer; font-weight: 680; }
+.mana-priority { padding: 0 0 0 24px; margin: 3px 0; }
+.mana-priority li { padding: 3px 0; font-size: 12px; }
+.mana-priority li span { display: inline-block; min-width: 56%; }
+.mana-priority button { margin-left: 4px; vertical-align: middle; padding: 3px 5px; }
+.mana-priority button:disabled { opacity: .38; }
+.mana-shortages { max-height: 130px; overflow: auto; padding: 0; margin: 3px 0; list-style: none; }
+.mana-shortages button { display: flex; gap: 5px; align-items: center; text-align: left; padding: 4px; width: 100%; border-bottom: 1px solid #e5d5b7; font-size: 12px; }
+.mana-shortages small { display: block; color: #943f2b; }
+.view-ui .overlay-picker { max-height: min(49dvh, 425px); overflow-y: auto; overscroll-behavior: contain; }
+.overlay-legend[class*="essence-FIRE"] i, .overlay-legend[class*="manaSupply-FIRE"] i { background: #e28050; }
+.overlay-legend[class*="essence-WATER"] i, .overlay-legend[class*="manaSupply-WATER"] i { background: #5ebad7; }
+.overlay-legend[class*="essence-WOOD"] i, .overlay-legend[class*="manaSupply-WOOD"] i { background: #82b766; }
+@media (max-width: 850px) { .top-hud .magic-shortcut { display: none; } }

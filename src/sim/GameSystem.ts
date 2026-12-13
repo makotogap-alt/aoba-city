@@ -3,12 +3,16 @@ import { GAME_CONFIG } from './config'
 import { calculateMetrics, settleMonth } from './EconomySystem'
 import { advanceIncidents, reconcileIncidents } from './IncidentSystem'
 import { emptyIncidentState } from './IncidentStatus'
+import { advanceMagic, magicSnapshot, setMagicPriority } from './MagicSystem'
+import type { MagicPriority } from './MagicConfig'
+import { ensureMagic } from './ManaResources'
 import { availableParcels, DEFAULT_MAP_SIZE, generateMap, inPlayable, tileAt, unlockDiorama, type MapSize } from './MapSystem'
 import { migrate } from './PopulationSystem'
 import { advancePollution } from './PollutionSystem'
 import { buildRoad, previewRoad, removeRoad, seedRoads } from './RoadSystem'
 import { startsNewMonth } from './TimeSystem'
 import { editUtilityLine } from './UtilityLineSystem'
+import { invalidateUtilityTopology } from './UtilityTopology'
 import { growZones, paintZones } from './ZoneSystem'
 import type { ActionResult, Building, BuildingKind, Density, GameState, MapLayout, Metrics, Point, RoadOptions, UtilityKind, ZoneKind } from './types'
 
@@ -36,6 +40,7 @@ function createState(seed: number, layout: MapLayout, size: MapSize): GameState 
     revision: 1, roadRevision: 1, terrainRevision: 1,
     incidents: emptyIncidentState(),
   }
+  ensureMagic(state)
   state.metrics = calculateMetrics(state)
   return state
 }
@@ -55,9 +60,10 @@ export class GameSystem {
     for (let index = 0; index < Math.floor(days); index++) {
       this.state.day++
       if (this.state.buildings.some((building) => building.readyAt === this.state.day)) this.state.revision++
+      const effects = advanceMagic(this.state)
       migrate(this.state, this.congestion)
-      maintainBuildings(this.state)
-      advancePollution(this.state)
+      maintainBuildings(this.state, magicSnapshot(this.state).buildings)
+      advancePollution(this.state, effects)
       advanceIncidents(this.state, this.congestion)
       this.refreshMetrics()
       growZones(this.state)
@@ -181,10 +187,18 @@ export class GameSystem {
     return { ok: true, message: `税率を${value}％に変更しました。` }
   }
 
+  prioritizeMagic(priority: readonly MagicPriority[]): ActionResult {
+    if (!setMagicPriority(this.state, priority)) return { ok: false, message: '供給の優先順位を確認してください。' }
+    this.refreshMetrics()
+    return { ok: true, message: '魔力供給の優先順位を変更しました。' }
+  }
+
   replaceState(state: GameState): void {
     this.state = state
     state.incidents ??= emptyIncidentState()
     unlockDiorama(state.map)
+    ensureMagic(state)
+    invalidateUtilityTopology(state.map)
     this.state.revision++
     this.state.terrainRevision++
     this.state.roadRevision++

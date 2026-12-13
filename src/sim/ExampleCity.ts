@@ -5,7 +5,7 @@ import { GameSystem } from './GameSystem'
 import { tileAt } from './MapSystem'
 import { buildRoad, roadNeighbors } from './RoadSystem'
 import { editUtilityLine } from './UtilityLineSystem'
-import type { Bounds, Density, GameState, Point, RoadKind, ZoneKind } from './types'
+import type { Bounds, Density, FacilityKind, GameState, Point, RoadKind, ZoneKind } from './types'
 
 const EXAMPLE_SEED = 7284
 const pointAt = ([x, y]: readonly [number, number]): Point => ({ x, y })
@@ -90,6 +90,20 @@ function developDistricts(state: GameState) {
   for (const { block, ...area } of streetfronts) developBlock(state, area, block)
 }
 
+function addMagicSites(state: GameState) {
+  const sites: readonly (readonly [FacilityKind, string, number, number])[] = [
+    ['manaFire', '古森の晶脈炉', 20, 46], ['manaWater', '銀枝川の水の塔', 22, 65],
+    ['manaWood', '古森の祭壇', 7, 52], ['manaTower', '南浜の魔導塔', 62, 84],
+    ['manaStorage', '南浜の貯蔵庫', 62, 79], ['magicFarm', '南浜の成長菜園', 59, 82],
+  ]
+  for (const [kind, name, x, y] of sites) {
+    const plan = planBuilding(state, { x, y }, kind, 'low')
+    if (!plan.building) throw new Error(`見本の「${name}」を配置できません。`)
+    plan.building.name = name
+    commitBuilding(state, plan)
+  }
+}
+
 function connectUtilities(state: GameState) {
   const { map } = state
   for (const [index, tile] of map.tiles.entries()) {
@@ -97,7 +111,7 @@ function connectUtilities(state: GameState) {
     const point = { x: index % map.width, y: Math.floor(index / map.width) }
     for (const next of roadNeighbors(map, point)) {
       if (next.y * map.width + next.x <= index) continue
-      // The normal utility planner adds an orthogonal corner under diagonal streets.
+      // Water pipes add an orthogonal corner under diagonal streets.
       editUtilityLine(state, point, next, 'powerLine', false, true)
       editUtilityLine(state, point, next, 'waterPipe', false, true)
     }
@@ -114,6 +128,7 @@ export function createExampleCity(): GameSystem {
   addLandmarks(state)
   addCivicSites(state)
   developDistricts(state)
+  addMagicSites(state)
   connectUtilities(state)
   // Begin with the buildings completed, then let people move in and services run for a month.
   state.day = GAME_CONFIG.constructionDays

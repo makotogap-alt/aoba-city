@@ -205,6 +205,7 @@ function facilityBox(kind: FacilityKind): Structure {
     case 'park': return { x: 30, y: 9, w: 9.1, d: 8.7, h: 0.19 }
     case 'police':
     case 'fire': return { x: 6.8, y: 7.35, w: 29.35, d: 21, h: 0.31 }
+    default: return { x: 7, y: 8, w: 25, d: 20, h: 0.35 }
   }
 }
 
