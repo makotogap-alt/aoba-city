@@ -173,7 +173,7 @@ export function roadNeighbors(map: CityMap, point: Point): Point[] {
   return neighbors
 }
 
-function snapToNeighbor(map: CityMap, endpoint: Point, path: Point[]): void {
+function snapToNeighbor(map: CityMap, endpoint: Point, path: Point[], inward?: Point): void {
   const tile = tileAt(map, endpoint)
   if (!tile?.road || tile.terrain === 'water') return
 
@@ -185,9 +185,23 @@ function snapToNeighbor(map: CityMap, endpoint: Point, path: Point[]): void {
       && !path.some(point => samePoint(point, neighbor))
       && !crossesDiagonal(map, endpoint, neighbor, level)
   })
+  const ahead = inward && candidates.find(neighbor =>
+    neighbor.x - endpoint.x === endpoint.x - inward.x && neighbor.y - endpoint.y === endpoint.y - inward.y)
   const cardinal = candidates.find(neighbor => endpoint.x === neighbor.x || endpoint.y === neighbor.y)
-  const selected = cardinal ?? candidates[0]
+  const selected = ahead ?? cardinal ?? candidates[0]
   if (selected) linkRoads(map, endpoint, selected)
+}
+
+/** Pick up existing dead ends that point into the middle of the new road. */
+function joinApproaches(map: CityMap, point: Point, level: number, planned: ReadonlySet<number>) {
+  if (tileAt(map, point)?.terrain === 'water') return
+  for (const [direction, step] of ROAD_DIRECTIONS.entries()) {
+    const neighbor = add(point, step)
+    const tile = tileAt(map, neighbor)
+    if (!tile?.road || tile.terrain === 'water' || planned.has(neighbor.y * map.width + neighbor.x)) continue
+    if (tile.road.links !== (1 << direction) || roadLevel(tile.road.kind) !== level) continue
+    if (!crossesDiagonal(map, point, neighbor, level)) linkRoads(map, point, neighbor)
+  }
 }
 
 function speedLimit(value: number | undefined, defaultSpeed: number): number {
@@ -228,8 +242,13 @@ export function buildRoad(state: GameState, start: Point, end: Point, options: R
   })
 
   for (let index = 1; index < points.length; index++) linkRoads(map, points[index - 1], points[index])
-  if (!startExisted) snapToNeighbor(map, points[0], points)
-  if (points.length > 1 && !endExisted) snapToNeighbor(map, points[points.length - 1], points)
+  if (points.length > 2) {
+    const planned = new Set(points.map(({ x, y }) => y * map.width + x))
+    const level = roadLevel(kind)
+    for (let index = 1; index < points.length - 1; index++) joinApproaches(map, points[index], level, planned)
+  }
+  if (!startExisted) snapToNeighbor(map, points[0], points, points[1])
+  if (points.length > 1 && !endExisted) snapToNeighbor(map, points[points.length - 1], points, points[points.length - 2])
 
   state.funds -= plan.cost
   state.revision++

@@ -124,8 +124,9 @@
   color: #483e31;
 }
 .plan-legend li { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.plan-legend i { width: 8px; height: 8px; border: 1px solid #514c3a; border-radius: 50%; flex: 0 0 auto; }
+.plan-legend i { width: 9px; height: 9px; border: 1px solid #314038; border-radius: 50%; flex: 0 0 auto; }
 .plan-legend .civic { border-radius: 1px; }
+.plan-legend .industrial { width: 12px; height: 7px; border-radius: 1px; }
 .plan-legend .road { width: 10px; height: 4px; border-radius: 1px; }
 .world-settings select { background-color: #f8edda; border-radius: 6px; border: 1px solid #cdbd97; padding: 4px 5px; }
 .game:has(.tutorial):not(.example-city) .tutorial { background: #f3e7cd; }

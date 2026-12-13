@@ -6,7 +6,7 @@ import { footprintDepth, groundProjection, projectPoint, type ViewMode } from '.
 import { pixelCanvas } from './PixelArt'
 
 export const planMarkers = {
-  residential: { label: '住宅', color: '#b8e598' },
+  residential: { label: '住宅', color: '#d1f1ab' },
   commercial: { label: '商業', color: '#8bdbf2' },
   industrial: { label: '工業', color: '#ffc575' },
   civic: { label: '施設', color: '#eed0fc' },
@@ -33,9 +33,10 @@ function layOutDots(state: GameState, mode: ViewMode): Dots {
     const center = projectPoint(projection, { x: building.x + building.width / 2, y: building.y + building.height / 2 })
     const x = center.x * ART_CELL
     const y = center.y * ART_CELL
-    // Short capped strokes keep the same screen-pixel minimum at any zoom.
-    path.moveTo(x - .04, y)
-    path.lineTo(x + .04, y)
+    // Short capped strokes keep a screen-pixel minimum at any zoom.
+    const halfLength = kind === 'industrial' && mode === 'plan' ? 3 : .04
+    path.moveTo(x - halfLength, y)
+    path.lineTo(x + halfLength, y)
   }
   return paths
 }
@@ -113,7 +114,7 @@ export class ArcanaOverview {
 
   drawRoads(ctx: CanvasRenderingContext2D, state: GameState, mode: ViewMode, unit: number, tunnels: boolean) {
     const paths = this.roadPaths(state, mode)
-    const minWidth = Math.min(11, (mode === 'plan' ? 1.15 : .75) / unit)
+    const minWidth = Math.min(ART_CELL * 2, (mode === 'plan' ? 1.25 : .9) / unit)
     drawRoadBorders(ctx, paths, minWidth)
     drawRoadSurfaces(ctx, paths, minWidth, mode)
     if (tunnels) drawTunnels(ctx, [paths.get('tunnel')])
@@ -131,15 +132,16 @@ export class ArcanaOverview {
 
   drawDots(ctx: CanvasRenderingContext2D, state: GameState, mode: ViewMode, unit: number, opacity: number) {
     const paths = this.dots[mode] ??= layOutDots(state, mode)
+    const minimum = (mode === 'plan' ? 2.6 : 2.2) / unit
     ctx.save()
     ctx.globalAlpha = opacity
     for (const kind of markers) {
       const set = paths.get(kind)
       if (!set) continue
-      ctx.lineCap = kind === 'civic' ? 'square' : 'round'
+      ctx.lineCap = kind === 'industrial' || kind === 'civic' ? 'square' : 'round'
       for (const [path, size] of [[set.small, 7], [set.large, 11]] as const) {
-        const width = Math.max(1.75 / unit, size)
-        ctx.strokeStyle = '#283237'
+        const width = Math.max(minimum, size)
+        ctx.strokeStyle = '#1e2e2c'
         ctx.lineWidth = width + Math.max(1 / unit, 1.8)
         ctx.stroke(path)
         ctx.strokeStyle = planMarkers[kind].color

@@ -534,7 +534,9 @@ export class RenderSystem {
 
     this.screenTransform()
     tintScene(ctx, this.cssWidth, this.cssHeight, ambient)
-    const dotOpacity = this.mode === 'plan' ? 1 : clamp((2.8 - scale) / 1.3, 0, 1) * (options.roofCutaway ? .25 : 1)
+    const fadeStart = 5 + ambient.glow
+    const distantMarkers = options.roofCutaway ? .75 : clamp((fadeStart - scale) / (fadeStart - 2.4), 0, 1)
+    const dotOpacity = this.mode === 'plan' ? 1 : detailed ? 0 : distantMarkers
     if (dotOpacity > 0) {
       this.artTransform(scale)
       this.mapArt.drawDots(ctx, state, this.mode, unit, dotOpacity)
