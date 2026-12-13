@@ -1,29 +1,21 @@
 import { tileAt } from '../sim/MapSystem'
 import { ROAD_DIRECTIONS } from '../sim/RoadSystem'
-import type { Bounds, CityMap, GameState, Point, Road, RoadKind, Tile } from '../sim/types'
+import type { Bounds, CityMap, GameState, Point, Road, Tile } from '../sim/types'
 import { arcana } from './ArcanaPalette'
+import { drawRoadBorders, drawRoadSurfaces, roadSurfaces, traceRoad, type RoadPaths } from './ArcanaRoads'
 import { ART_CELL, type Scenery } from './ArcanaSprites'
 import { Pixels, SpriteAtlas, pixelCanvas, pixelSeed, type Pixel } from './PixelArt'
 
 export const CHUNK_SIZE = 25
 type GroundKind = 'grass' | 'woodland' | 'earth' | 'sand' | 'rock' | 'ore' | 'water'
-type Surface = { fill: string; edge: string; detail: string; width: number }
-const roads: Record<RoadKind, Surface> = {
-  street: { fill: '#a58257', edge: '#63533c', detail: '#bf9c68', width: 5 },
-  cobble: { fill: '#9d9683', edge: '#625f56', detail: '#c8b99c', width: 7 },
-  avenue: { fill: '#aaa18b', edge: '#625f54', detail: '#d4c19d', width: 8 },
-  arcane: { fill: '#716b88', edge: '#4c465f', detail: '#b89ff0', width: 8 },
-  bridge: { fill: '#a19a86', edge: '#535753', detail: '#d4c8ab', width: 8 },
-  elevated: { fill: '#8e8b83', edge: '#574f4d', detail: '#bdb69e', width: 7 },
-  tunnel: { fill: '#71545e', edge: '#3b3645', detail: '#d4a4c2', width: 6 },
-}
 const corners: readonly Pixel[] = [[16, 0], [32, 8], [16, 16], [0, 8]]
 const edgeDirections: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }]
 
 export interface ScenerySite extends Point { kind: Scenery; variant: number; sway: number }
 interface ChunkLayer { canvas: HTMLCanvasElement; x: number; y: number }
 interface TerrainLayer extends ChunkLayer { scenery: ScenerySite[]; water: Point[] }
-interface ChunkRoadLayer extends ChunkLayer { lights: Point[]; magic: Point[]; tunnels: Path2D }
+type RoadArt = Point & { border: HTMLCanvasElement; surface: HTMLCanvasElement }
+interface ChunkRoadLayer { art?: RoadArt; tunnel?: Path2D; lights: Point[]; magic: Point[] }
 
 function groundKind(tile: Tile, x: number, y: number, seed: number): GroundKind {
   if (tile.terrain === 'water' || tile.terrain === 'sand') return tile.terrain
@@ -116,35 +108,25 @@ function makeTerrain(state: GameState, area: Bounds, atlas: SpriteAtlas): Terrai
 }
 
 function makeRoads(map: CityMap, area: Bounds): ChunkRoadLayer {
-  const layer = layerFor(area, 9)
-  const { ctx } = layer
-  ctx.translate(-layer.x, -layer.y)
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  const paths = new Map<RoadKind, Path2D>()
+  const paths: RoadPaths = new Map()
   const decorated: { x: number; y: number; road: Road; index: number }[] = []
   const lights: Point[] = []
   const magic: Point[] = []
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
   for (let y = area.y; y < area.y + area.height; y++) {
     for (let x = area.x; x < area.x + area.width; x++) {
       const tile = map.tiles[y * map.width + x]
       const road = tile.road
       if (!road) continue
-      let path = paths.get(road.kind)
-      if (!path) {
-        path = new Path2D()
-        paths.set(road.kind, path)
-      }
+      traceRoad(paths, map, { x, y }, road.kind, 'city')
       const px = (x - y) * ART_CELL
       const py = (x + y + 1) * ART_CELL / 2
-      path.moveTo(px - 1, py)
-      path.lineTo(px + 1, py)
-      ROAD_DIRECTIONS.forEach(({ x: dx, y: dy }, index) => {
-        if (!(road.links & (1 << index))) return
-        path.moveTo(px, py)
-        path.lineTo(px + (dx - dy) * 8, py + (dx + dy) * 4)
-      })
-      if (road.kind !== 'tunnel') decorated.push({ x: px, y: py, road, index: x * 3 + y * 7 })
+      if (road.kind === 'tunnel') continue
+      decorated.push({ x: px, y: py, road, index: x * 3 + y * 7 })
+      left = Math.min(left, px)
+      top = Math.min(top, py)
+      right = Math.max(right, px)
+      bottom = Math.max(bottom, py)
       if (road.kind === 'arcane') magic.push({ x: px, y: py })
       else if ((road.kind === 'avenue' || road.kind === 'cobble' || road.kind === 'bridge') && (x * 3 + y * 7) % 5 === 0) {
         lights.push({ x: px + 5, y: py - 1 })
@@ -152,30 +134,25 @@ function makeRoads(map: CityMap, area: Bounds): ChunkRoadLayer {
     }
   }
 
-  for (const [kind, path] of paths) {
-    if (kind === 'tunnel') continue
-    const style = roads[kind]
-    ctx.strokeStyle = style.edge
-    ctx.lineWidth = style.width + (kind === 'bridge' ? 5 : 3)
-    ctx.stroke(path)
-    if (kind === 'bridge') {
-      ctx.strokeStyle = '#c4b598'
-      ctx.lineWidth = style.width + 2
-      ctx.stroke(path)
-    }
-    ctx.strokeStyle = style.fill
-    ctx.lineWidth = style.width
-    ctx.stroke(path)
-    if (kind === 'arcane') {
-      ctx.strokeStyle = '#a28dd388'
-      ctx.lineWidth = 1
-      ctx.stroke(path)
-    }
-  }
+  const tunnel = paths.get('tunnel')
+  if (!decorated.length) return { tunnel, lights, magic }
+  // Allow for each half-link past its tile center and for bridge rails.
+  const paddingX = ART_CELL + 8
+  const paddingY = ART_CELL / 2 + 8
+  const x = left - paddingX
+  const y = top - paddingY
+  const width = right - left + 2 * paddingX
+  const height = bottom - top + 2 * paddingY
+  const border = pixelCanvas(width, height)
+  border.ctx.translate(-x, -y)
+  drawRoadBorders(border.ctx, paths)
+  const { canvas, ctx } = pixelCanvas(width, height)
+  ctx.translate(-x, -y)
+  drawRoadSurfaces(ctx, paths)
   const p = new Pixels(ctx)
   for (const { x, y, road, index } of decorated) {
     const { kind, signal, links } = road
-    const color = roads[kind].detail
+    const color = roadSurfaces[kind].detail
     p.rect(x - 2, y - 1, kind === 'street' ? 2 : 3, 1, color)
     if (index % 3 === 0) p.rect(x + 1, y + 2, 2, 1, color)
     if (kind === 'bridge') {
@@ -202,7 +179,7 @@ function makeRoads(map: CityMap, area: Bounds): ChunkRoadLayer {
     p.rect(lamp.x, lamp.y - 5, 1, 6, '#624e38')
     p.rect(lamp.x - 1, lamp.y - 6, 3, 2, '#d6a664')
   }
-  return { ...layer, lights, magic, tunnels: paths.get('tunnel') ?? new Path2D() }
+  return { art: { x, y, border: border.canvas, surface: canvas }, tunnel, lights, magic }
 }
 
 function keepRecent<T>(cache: Map<number, T>, id: number, create: () => T) {
@@ -269,16 +246,13 @@ export class GroundCache {
     }
     const { ctx, canvas } = this.overview
     if (this.overviewRevision !== state.revision) {
-      const colors = { residential: '#9d764f', commercial: '#b1624c', industrial: '#a2815e' }
       const plots = { residential: '#9dbd70', commercial: '#829e96', industrial: '#bfa75b' }
       for (let index = 0; index < map.tiles.length; index++) {
         const x = index % map.width
         const y = Math.floor(index / map.width)
         const tile = map.tiles[index]
-        ctx.fillStyle = tile.road && tile.road.kind !== 'tunnel' ? tile.road.kind === 'bridge' ? '#c3b593' : roads[tile.road.kind].fill
-          : tile.building !== undefined ? tile.zone ? colors[tile.zone] : '#e1c393'
-            : tile.zone ? plots[tile.zone]
-              : groundColor(tile.terrain === 'forest' ? 'woodland' : tile.terrain, terrainTint(tile, x, y, state.seed))
+        ctx.fillStyle = tile.zone && tile.building === undefined && !tile.road ? plots[tile.zone]
+          : groundColor(tile.terrain === 'forest' ? 'woodland' : tile.terrain, terrainTint(tile, x, y, state.seed))
         ctx.fillRect(x, y, 1, 1)
       }
       this.overviewRevision = state.revision

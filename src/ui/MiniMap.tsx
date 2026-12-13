@@ -2,13 +2,14 @@ import { useEffect, useRef } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { ownedParcels } from '../sim/MapSystem'
 import { ROAD_DIRECTIONS } from '../sim/RoadSystem'
-import { CITY_PALETTE, ZONE_PALETTE } from '../visual/CityPalette'
 import { CameraView, MapButtons, MapCompass, SceneControls, ViewControls } from './Hud'
 import type { CityController } from './useCity'
 import type { CityMap } from '../sim/types'
 import type { ViewMode } from '../render/CameraProjection'
+import { planMarkers } from '../render/ArcanaOverview'
+import { PLAN_ROAD_INK } from '../render/ArcanaRoads'
 
-const terrainColors = { water: '#6cb3c2', sand: '#e5d4a0', grass: '#c9d7a1', forest: '#8ab081' }
+const terrainColors = { water: '#365e74', sand: '#a78e66', grass: '#718456', forest: '#506747' }
 const W = 174
 const H = 114
 
@@ -28,7 +29,7 @@ function paintMap(ctx: CanvasRenderingContext2D, map: CityMap) {
     const left = Math.round(frame.x + x * scale)
     const top = Math.round(frame.y + y * scale)
     ctx.fillStyle = tile.building !== undefined
-      ? tile.zone ? ZONE_PALETTE[tile.zone].ink : '#44616b'
+      ? planMarkers[tile.zone ?? 'civic'].color
       : terrainColors[tile.terrain]
     ctx.fillRect(left, top, Math.round(frame.x + (x + 1) * scale) - left, Math.round(frame.y + (y + 1) * scale) - top)
   })
@@ -51,7 +52,7 @@ function paintMap(ctx: CanvasRenderingContext2D, map: CityMap) {
   })
   ctx.lineCap = 'round'
   ctx.lineWidth = 1.25
-  ctx.strokeStyle = CITY_PALETTE.road
+  ctx.strokeStyle = PLAN_ROAD_INK
   ctx.stroke()
 
   const owned = ownedParcels(map)
@@ -131,6 +132,12 @@ export function MiniMap({ city, viewMode, onViewMode }: { city: CityController; 
       <ViewControls city={city} />
       <CameraView mode={viewMode} onChange={onViewMode} />
       <SceneControls city={city} />
+      {viewMode === 'plan' && <ul className="window plan-legend" aria-label="平面図の凡例">
+        {Object.entries(planMarkers).map(([kind, { label, color }]) => (
+          <li key={kind}><i className={kind} aria-hidden="true" style={{ backgroundColor: color }} />{label}</li>
+        ))}
+        <li><i className="road" aria-hidden="true" style={{ backgroundColor: PLAN_ROAD_INK }} />道路</li>
+      </ul>}
       <div className="window minimap">
         <button className="map-overview" aria-label="マップ全体を表示" onClick={city.showMapOverview}>
           <Maximize2 size={14} aria-hidden="true" />全体図 <span>{map.width} × {map.height}</span>

@@ -4,6 +4,8 @@ import { createIncidentCoverageReader } from '../sim/IncidentRouting'
 import { tileAt } from '../sim/MapSystem'
 import { CHUNK_SIZE, GroundCache } from './ArcanaGround'
 import { ambientAt, animateDetail, pixelGlow, tintScene, type LightMode } from './ArcanaLight'
+import { ArcanaOverview } from './ArcanaOverview'
+import { drawTunnels } from './ArcanaRoads'
 import { ArcanaSprites, ART_CELL } from './ArcanaSprites'
 import { pixelCanvas, pixelSeed, Pixels, type SpriteFrame } from './PixelArt'
 import { fitScale, footprintDepth, groundProjection, projectPoint, TILE_WIDTH, unprojectPoint, viewCorners, type Projection, type ViewMode } from './CameraProjection'
@@ -86,6 +88,7 @@ export class RenderSystem {
   private readonly ctx: CanvasRenderingContext2D
   private readonly ground = new GroundCache()
   private readonly sprites: ArcanaSprites
+  private readonly mapArt: ArcanaOverview
   private readonly heat = pixelCanvas(1, 1)
   private mode: ViewMode = 'city'
   private camera: Camera = { x: 0, y: 0, zoom: 1 }
@@ -112,6 +115,7 @@ export class RenderSystem {
     if (!context) throw new Error('Canvas 2D を初期化できませんでした。')
     this.ctx = context
     this.sprites = sprites
+    this.mapArt = new ArcanaOverview(sprites)
   }
 
   get zoomPercent() { return Math.max(1, Math.round(this.target.zoom * 100)) }
@@ -417,6 +421,7 @@ export class RenderSystem {
     }
     this.lastFrame = { state, stamp, preview: options.preview, guide: options.tutorialHint, origin: options.lineOrigin, selected: options.selected }
     this.ground.prepare(state)
+    this.mapArt.prepare(state)
 
     const { ctx } = this
     const p = groundProjection(this.mode)
@@ -468,19 +473,20 @@ export class RenderSystem {
       } : { x: 0, y: 0, width: state.map.width, height: state.map.height }
       this.stampHeat(state, overlay, bounds, options.congestion)
     }
+    const tunnels = tool === 'road' || overlay === 'traffic'
+    if (detailed) this.servicePreview(state, options.preview)
+    this.artTransform(scale)
     if (detailed) {
-      this.servicePreview(state, options.preview)
-      this.artTransform(scale)
-      for (const { road } of chunks) {
-        ctx.drawImage(road.canvas, road.x, road.y)
-        if (tool === 'road' || overlay === 'traffic') {
-          ctx.strokeStyle = '#a789b2aa'
-          ctx.lineWidth = 2.1
-          ctx.setLineDash([3, 2])
-          ctx.stroke(road.tunnels)
-          ctx.setLineDash([])
-        }
+      // Lay down every border before any surface so adjoining chunks share the road.
+      for (const { road: { art } } of chunks) {
+        if (art) ctx.drawImage(art.border, art.x, art.y)
       }
+      for (const { road: { art } } of chunks) {
+        if (art) ctx.drawImage(art.surface, art.x, art.y)
+      }
+      if (tunnels) drawTunnels(ctx, chunks.map(({ road }) => road.tunnel))
+    } else {
+      this.mapArt.drawRoads(ctx, state, this.mode, unit, tunnels)
     }
     this.worldTransform(p, scale)
     if (overlay === 'traffic') {
@@ -521,10 +527,18 @@ export class RenderSystem {
         } else if (item.vehicle) actorDraw(pixel, item.vehicle, x, y, now)
       }
       ctx.globalAlpha = 1
+    } else if (this.mode === 'city') {
+      this.artTransform(scale)
+      this.mapArt.drawMiniatures(ctx, state, !!options.roofCutaway)
     }
 
     this.screenTransform()
     tintScene(ctx, this.cssWidth, this.cssHeight, ambient)
+    const dotOpacity = this.mode === 'plan' ? 1 : clamp((2.8 - scale) / 1.3, 0, 1) * (options.roofCutaway ? .25 : 1)
+    if (dotOpacity > 0) {
+      this.artTransform(scale)
+      this.mapArt.drawDots(ctx, state, this.mode, unit, dotOpacity)
+    }
     if (detailed && ambient.glow > .04) {
       this.artTransform(scale)
       const pixel = new Pixels(ctx)
