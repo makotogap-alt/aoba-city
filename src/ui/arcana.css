@@ -115,25 +115,23 @@
 .build-status.invalid span { color: #8b493d; }
 .plan-legend {
   margin: 0;
-  padding: 6px 8px;
+  padding: 5px 8px;
   list-style: none;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   font-size: .75rem;
   color: #483e31;
 }
 .plan-legend li { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.plan-legend i { width: 9px; height: 9px; border: 1px solid #314038; border-radius: 50%; flex: 0 0 auto; }
-.plan-legend .civic { border-radius: 1px; }
-.plan-legend .industrial { width: 12px; height: 7px; border-radius: 1px; }
-.plan-legend .road { width: 10px; height: 4px; border-radius: 1px; }
+.plan-legend .plan-symbol { display: block; width: 14px; height: 14px; image-rendering: pixelated; flex: 0 0 auto; }
+.plan-legend .road { width: 14px; height: 4px; border: 1px solid #6d5844; border-radius: 1px; }
 .world-settings select { background-color: #f8edda; border-radius: 6px; border: 1px solid #cdbd97; padding: 4px 5px; }
 .game:has(.tutorial):not(.example-city) .tutorial { background: #f3e7cd; }
 @media (max-width: 680px) {
   .brand-name { font-size: .78rem; letter-spacing: .025em; }
   .scene-controls button { flex-basis: 23px; }
   .game.tool-select .map-controls { bottom: calc(var(--bottom) + 71px); }
-  .plan-legend { grid-template-columns: repeat(2, 1fr); }
   .example-city .example-status { left: max(var(--left), env(safe-area-inset-left)); }
 }

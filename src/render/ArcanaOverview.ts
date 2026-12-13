@@ -1,42 +1,39 @@
 import { isZoneKind } from '../sim/config'
-import type { CityMap, GameState } from '../sim/types'
+import type { CityMap, GameState, Point } from '../sim/types'
 import { ART_CELL, type ArcanaSprites } from './ArcanaSprites'
 import { drawRoadBorders, drawRoadSurfaces, drawTunnels, traceRoad, type RoadPaths } from './ArcanaRoads'
 import { footprintDepth, groundProjection, projectPoint, type ViewMode } from './CameraProjection'
 import { pixelCanvas } from './PixelArt'
+import { planIconKinds, planIconSprite, type PlanIconDetail, type PlanIconKind } from './PlanIcons'
 
-export const planMarkers = {
-  residential: { label: '住宅', color: '#d1f1ab' },
-  commercial: { label: '商業', color: '#8bdbf2' },
-  industrial: { label: '工業', color: '#ffc575' },
-  civic: { label: '施設', color: '#eed0fc' },
-} as const
-
-type MarkerKind = keyof typeof planMarkers
+const distantColors: Record<PlanIconKind, string> = {
+  residential: '#d1f1ab',
+  commercial: '#8bdbf2',
+  industrial: '#ffc575',
+  civic: '#eed0fc',
+}
+type BuildingMark = Point & { kind: PlanIconKind; large: boolean }
 type DotPaths = { small: Path2D; large: Path2D }
-type Dots = Map<MarkerKind, DotPaths>
+type Dots = Map<PlanIconKind, DotPaths>
 type BuildingLayer = { canvas: HTMLCanvasElement; left: number; top: number }
 const overviewDensity = .25
-const markers = Object.keys(planMarkers) as MarkerKind[]
 
-function layOutDots(state: GameState, mode: ViewMode): Dots {
+function layOutCityDots(marks: readonly BuildingMark[]): Dots {
   const paths: Dots = new Map()
-  const projection = groundProjection(mode)
-  for (const building of state.buildings) {
-    const kind = isZoneKind(building.kind) ? building.kind : 'civic'
+  const projection = groundProjection('city')
+  for (const mark of marks) {
+    const { kind, large } = mark
     let group = paths.get(kind)
     if (!group) {
       group = { small: new Path2D(), large: new Path2D() }
       paths.set(kind, group)
     }
-    const path = building.width > 1 || building.height > 1 ? group.large : group.small
-    const center = projectPoint(projection, { x: building.x + building.width / 2, y: building.y + building.height / 2 })
+    const path = large ? group.large : group.small
+    const center = projectPoint(projection, mark)
     const x = center.x * ART_CELL
     const y = center.y * ART_CELL
-    // Short capped strokes keep a screen-pixel minimum at any zoom.
-    const halfLength = kind === 'industrial' && mode === 'plan' ? 3 : .04
-    path.moveTo(x - halfLength, y)
-    path.lineTo(x + halfLength, y)
+    path.moveTo(x - .04, y)
+    path.lineTo(x + .04, y)
   }
   return paths
 }
@@ -76,7 +73,8 @@ export class ArcanaOverview {
   private roadRevision = -1
   private roadMap?: CityMap
   private roads: Partial<Record<ViewMode, RoadPaths>> = {}
-  private dots: Partial<Record<ViewMode, Dots>> = {}
+  private marks?: BuildingMark[]
+  private cityDots?: Dots
   private miniature?: BuildingLayer
 
   constructor(private readonly sprites: ArcanaSprites) {}
@@ -89,8 +87,17 @@ export class ArcanaOverview {
     if (this.state === state && this.buildingRevision === state.revision) return
     this.state = state
     this.buildingRevision = state.revision
-    this.dots = {}
+    this.marks = undefined
+    this.cityDots = undefined
     this.miniature = undefined
+  }
+
+  private buildingMarks(state: GameState) {
+    return this.marks ??= state.buildings.map(({ x, y, width, height, kind }) => ({
+      x: x + width / 2, y: y + height / 2,
+      kind: isZoneKind(kind) ? kind : 'civic',
+      large: width > 1 || height > 1,
+    }))
   }
 
   private roadPaths(state: GameState, mode: ViewMode) {
@@ -130,12 +137,36 @@ export class ArcanaOverview {
     ctx.restore()
   }
 
-  drawDots(ctx: CanvasRenderingContext2D, state: GameState, mode: ViewMode, unit: number, opacity: number) {
-    const paths = this.dots[mode] ??= layOutDots(state, mode)
-    const minimum = (mode === 'plan' ? 2.6 : 2.2) / unit
+  drawPlanIcons(ctx: CanvasRenderingContext2D, state: GameState, origin: Point, scale: number, dpr: number) {
+    const sizes = [.92, 1.25].map(ratio => {
+      const width = Math.min(22, Math.max(3, scale * ratio))
+      const detail: PlanIconDetail = width >= 10 ? 'full' : width >= 5.5 ? 'compact' : 'tiny'
+      return { width: Math.round(width * dpr), detail }
+    })
+    const { width, height } = ctx.canvas
+    const screenScale = scale * dpr
+    const left = origin.x * dpr
+    const top = origin.y * dpr
+    ctx.save()
+    // Align the sprites to whole device pixels at fractional zoom levels.
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.imageSmoothingEnabled = false
+    for (const mark of this.buildingMarks(state)) {
+      const { width: size, detail } = sizes[mark.large ? 1 : 0]
+      const x = Math.round(left + mark.x * screenScale - size / 2)
+      const y = Math.round(top + mark.y * screenScale - size / 2)
+      if (x + size <= 0 || y + size <= 0 || x >= width || y >= height) continue
+      ctx.drawImage(planIconSprite(mark.kind, detail), x, y, size, size)
+    }
+    ctx.restore()
+  }
+
+  drawCityDots(ctx: CanvasRenderingContext2D, state: GameState, unit: number, opacity: number) {
+    const paths = this.cityDots ??= layOutCityDots(this.buildingMarks(state))
+    const minimum = 2.2 / unit
     ctx.save()
     ctx.globalAlpha = opacity
-    for (const kind of markers) {
+    for (const kind of planIconKinds) {
       const set = paths.get(kind)
       if (!set) continue
       ctx.lineCap = kind === 'industrial' || kind === 'civic' ? 'square' : 'round'
@@ -144,7 +175,7 @@ export class ArcanaOverview {
         ctx.strokeStyle = '#1e2e2c'
         ctx.lineWidth = width + Math.max(1 / unit, 1.8)
         ctx.stroke(path)
-        ctx.strokeStyle = planMarkers[kind].color
+        ctx.strokeStyle = distantColors[kind]
         ctx.lineWidth = width
         ctx.stroke(path)
       }

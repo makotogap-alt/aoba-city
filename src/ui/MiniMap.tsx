@@ -6,7 +6,7 @@ import { CameraView, MapButtons, MapCompass, SceneControls, ViewControls } from 
 import type { CityController } from './useCity'
 import type { CityMap } from '../sim/types'
 import type { ViewMode } from '../render/CameraProjection'
-import { planMarkers } from '../render/ArcanaOverview'
+import { planIcons, planIconKinds, planIconSprite, type PlanIconKind } from '../render/PlanIcons'
 import { PLAN_ROAD_INK } from '../render/ArcanaRoads'
 
 const terrainColors = { water: '#365e74', sand: '#a78e66', grass: '#718456', forest: '#506747' }
@@ -29,7 +29,7 @@ function paintMap(ctx: CanvasRenderingContext2D, map: CityMap) {
     const left = Math.round(frame.x + x * scale)
     const top = Math.round(frame.y + y * scale)
     ctx.fillStyle = tile.building !== undefined
-      ? planMarkers[tile.zone ?? 'civic'].color
+      ? planIcons[tile.zone ?? 'civic'].color
       : terrainColors[tile.terrain]
     ctx.fillRect(left, top, Math.round(frame.x + (x + 1) * scale) - left, Math.round(frame.y + (y + 1) * scale) - top)
   })
@@ -64,6 +64,16 @@ function paintMap(ctx: CanvasRenderingContext2D, map: CityMap) {
   ctx.strokeStyle = '#fffde4'
   ctx.lineWidth = 1
   for (const { x, y, width, height } of owned) ctx.strokeRect(frame.x + x * scale, frame.y + y * scale, width * scale, height * scale)
+}
+
+function LegendIcon({ kind }: { kind: PlanIconKind }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(planIconSprite(kind, 'full'), 0, 0)
+  }, [kind])
+  return <canvas className="plan-symbol" width={11} height={11} ref={canvas} aria-hidden="true" />
 }
 
 export function MiniMap({ city, viewMode, onViewMode }: { city: CityController; viewMode: ViewMode; onViewMode: (mode: ViewMode) => void }) {
@@ -133,8 +143,8 @@ export function MiniMap({ city, viewMode, onViewMode }: { city: CityController; 
       <CameraView mode={viewMode} onChange={onViewMode} />
       <SceneControls city={city} />
       {viewMode === 'plan' && <ul className="window plan-legend" aria-label="平面図の凡例">
-        {Object.entries(planMarkers).map(([kind, { label, color }]) => (
-          <li key={kind}><i className={kind} aria-hidden="true" style={{ backgroundColor: color }} />{label}</li>
+        {planIconKinds.map(kind => (
+          <li key={kind}><LegendIcon kind={kind} />{planIcons[kind].label}</li>
         ))}
         <li><i className="road" aria-hidden="true" style={{ backgroundColor: PLAN_ROAD_INK }} />道路</li>
       </ul>}

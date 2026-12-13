@@ -534,12 +534,15 @@ export class RenderSystem {
 
     this.screenTransform()
     tintScene(ctx, this.cssWidth, this.cssHeight, ambient)
-    const fadeStart = 5 + ambient.glow
-    const distantMarkers = options.roofCutaway ? .75 : clamp((fadeStart - scale) / (fadeStart - 2.4), 0, 1)
-    const dotOpacity = this.mode === 'plan' ? 1 : detailed ? 0 : distantMarkers
-    if (dotOpacity > 0) {
-      this.artTransform(scale)
-      this.mapArt.drawDots(ctx, state, this.mode, unit, dotOpacity)
+    if (this.mode === 'plan') {
+      this.mapArt.drawPlanIcons(ctx, state, this.frameOrigin, scale, this.dpr)
+    } else if (!detailed) {
+      const fadeStart = 5 + ambient.glow
+      const dotOpacity = options.roofCutaway ? .75 : clamp((fadeStart - scale) / (fadeStart - 2.4), 0, 1)
+      if (dotOpacity > 0) {
+        this.artTransform(scale)
+        this.mapArt.drawCityDots(ctx, state, unit, dotOpacity)
+      }
     }
     if (detailed && ambient.glow > .04) {
       this.artTransform(scale)
