@@ -1,4 +1,4 @@
-import { FACILITIES } from '../sim/config'
+import { FACILITIES, GAME_CONFIG } from '../sim/config'
 import { occupiedPoints } from '../sim/BuildingSystem'
 import { activeAttributes, defaultPriority, isGenerator, MAGIC_ATTRIBUTES } from '../sim/MagicConfig'
 import { magicSnapshot, type MagicSnapshot } from '../sim/MagicSystem'
@@ -6,8 +6,9 @@ import { tileAt } from '../sim/MapSystem'
 import { readDeposit, ensureMagic } from '../sim/ManaResources'
 import { roadNeighbors } from '../sim/RoadSystem'
 import { createIncidentCoverageReader } from '../sim/IncidentRouting'
+import { calendarDate } from '../sim/TimeSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
-import type { Bounds, Building, FacilityKind, GameState, Overlay, Point, RoadKind, Tool, TutorialHint, UtilityKind, ZoneKind } from '../sim/types'
+import type { Bounds, FacilityKind, GameState, Overlay, Point, RoadKind, Tool, TutorialHint, UtilityKind, ZoneKind } from '../sim/types'
 import type { AcademyScenario } from './AcademyCity'
 import { ACADEMY_DAY, academyPlots, academySites as site, row } from './AcademyCity'
 
@@ -22,7 +23,10 @@ export interface LessonGuide {
   target?: TutorialHint; tool?: Tool; road?: RoadKind; facility?: FacilityKind;
   zone?: ZoneKind; utility?: UtilityKind; remove?: boolean; overlay?: Overlay; side?: 'city' | 'finances' | 'magic' | 'civic';
 }
-export interface LessonCheck { label: string; test: (context: LessonContext) => boolean; remember?: boolean }
+export interface LessonCheck {
+  label: string; test: (context: LessonContext) => boolean; remember?: boolean;
+  outcome?: string | ((context: LessonContext) => string);
+}
 export type LessonStep = { title: string; text: string } & (
   | { kind: 'reading' }
   | { kind: 'action'; checks: readonly LessonCheck[]; hints: readonly string[]; guide?: LessonGuide; advanceDays?: number }
@@ -34,7 +38,8 @@ export interface Lesson {
 }
 
 const read = (title: string, text: string): LessonStep => ({ kind: 'reading', title, text })
-const check = (label: string, test: LessonCheck['test'], remember = false): LessonCheck => ({ label, test, remember })
+const check = (label: string, test: LessonCheck['test'], remember = false, outcome?: LessonCheck['outcome']): LessonCheck =>
+  ({ label, test, remember, outcome })
 const action = (title: string, text: string, checks: LessonCheck | readonly LessonCheck[], hints: string[], guide?: LessonGuide, advanceDays?: number): LessonStep =>
   ({ kind: 'action', title, text, checks: Array.isArray(checks) ? checks : [checks as LessonCheck], hints, guide, advanceDays })
 const plot = (point: Point, width = 1, height = 1, tone: FacilityKind | 'inspect' = 'inspect'): TutorialHint => ({ kind: 'plot', point, width, height, tone })
@@ -53,8 +58,8 @@ const inspect = (label: string, point: Point) => check(label, ctx => Boolean(ctx
   (same(ctx.view.selected, point) || (buildingAt(ctx.state, point) && selectedBuilding(ctx)?.id === buildingAt(ctx.state, point)?.id))), true)
 const layer = (label: string, overlay: Overlay) => check(label, ({ view }) => view.overlay === overlay, true)
 const panel = (label: string, side: string) => check(label, ({ view }) => view.side === side, true)
-const placed = (kind: Building['kind'], point?: Point) => check(`${kind in FACILITIES ? FACILITIES[kind as FacilityKind].label : kind}を配置`, ({ state }) =>
-  point ? buildingAt(state, point)?.kind === kind : state.buildings.some(building => building.kind === kind))
+const placed = (kind: FacilityKind, point: Point) => check(`${FACILITIES[kind].label}を配置`, ({ state }) =>
+  buildingAt(state, point)?.kind === kind, false, `${FACILITIES[kind].label}の工事が指定の場所で始まりました。`)
 const connectedRoad = (state: GameState, points: Point[]) => points.slice(1).every((point, index) =>
   roadNeighbors(state.map, points[index]).some(neighbor => same(neighbor, point)))
 const supplied = (ctx: LessonContext, point: Point, attribute: 'FIRE' | 'WATER' | 'WOOD') => {
@@ -65,13 +70,17 @@ const supplied = (ctx: LessonContext, point: Point, attribute: 'FIRE' | 'WATER' 
 
 function zoneSteps(zone: ZoneKind, name: string): LessonStep[] {
   const area = academyPlots[zone]
+  const size = (state: GameState) => occupiedPoints(area).filter(point => tileAt(state.map, point)?.zone === zone).length
+  const occupied = (state: GameState) => state.buildings.find(b => b.kind === zone && inArea(b, area) && b.readyAt <= state.day && b.occupants > 0)
   return [
     action(`${name}の区画を指定`, '道路に接した色枠をドラッグします。区域は用途の予約です。',
-      check('指定の範囲を区画にした', ({ state }) => occupiedPoints(area).filter(point => tileAt(state.map, point)?.zone === zone).length >= 3),
+      check('指定の範囲を区画にした', ({ state }) => size(state) >= 3, false, ({ state }) => `指定範囲の${size(state)}マスが${name}区域になりました。`),
       ['左の「区域」から用途を選べます。', '色枠の端から、少なくとも3マスまでドラッグします。'],
       { tool: 'zone', zone, target: { kind: 'zone', point: area, width: area.width, height: area.height, zone } }),
     action(`${name}の建物が使われるまで進める`, '日付を進め、道路沿いで着工と入居・就業を見届けましょう。',
-      check('完成した建物に住民または働き手がいる', ({ state }) => state.buildings.some(b => b.kind === zone && inArea(b, area) && b.readyAt <= state.day && b.occupants > 0)),
+      check('完成した建物に住民または働き手がいる', ({ state }) => Boolean(occupied(state)), false, ({ state }) => zone === 'residential'
+        ? `完成した住宅に${occupied(state)!.occupants}人が入居しました。`
+        : `完成した建物で${occupied(state)!.occupants}人が働き始めました。`),
       ['工事にはおよそ2か月かかります。', '実習の「15日進める」を押し、完成後も数日待ちます。'], { target: plot(area, area.width, area.height) }, 15),
   ]
 }
@@ -80,8 +89,10 @@ const connectGuide: LessonGuide = { tool: 'power', utility: 'powerLine',
   target: { kind: 'line', tool: 'powerLine', points: row(62, 32, 39) } }
 const reserveGuide: LessonGuide = { tool: 'power', utility: 'powerLine',
   target: { kind: 'line', tool: 'powerLine', points: row(62, 42, 44) } }
-const needWater = check('実習住宅の水魔力が95%以上', ctx => supplied(ctx, site.home, 'WATER'))
-const startMagic = check('生成した魔力を実習住宅に供給', ctx => supplied(ctx, site.home, 'FIRE') && supplied(ctx, site.home, 'WATER'))
+const needWater = check('実習住宅の水魔力が95%以上', ctx => supplied(ctx, site.home, 'WATER'),
+  false, '実習住宅に水魔力が届き、必要量の95%以上をまかなえました。')
+const startMagic = check('生成した魔力を実習住宅に供給', ctx => supplied(ctx, site.home, 'FIRE') && supplied(ctx, site.home, 'WATER'),
+  false, '実習住宅に火と水の魔力が届き、どちらも必要量の95%以上をまかなえました。')
 const generationStep = (kind: FacilityKind, point: Point, text: string) => action(`${FACILITIES[kind].label}を着工`, text,
   placed(kind, point), ['魔力ツールから施設を選びます。', '色の付いた丸をクリックすると、そのマスを起点に着工します。'], prepared(kind, point))
 
@@ -91,7 +102,10 @@ export const academyLessons: readonly Lesson[] = [
     action('都市ダッシュボードを開く', '画面上部の街の名前を選び、住民や道路の数を確認します。', panel('都市ダッシュボードを表示', 'city'),
       ['画面左上の「ARCANA CITY」をクリックします。'], { side: 'city' }),
     action('時間を進める', '時間が進むと街の収益や建設が更新されます。実習の一日送りも使えます。',
-      check('日付が一日以上進んだ', ({ state }) => state.day > ACADEMY_DAY), ['右上の通常速度（▶）で再開できます。'], undefined, 1),
+      check('日付が一日以上進んだ', ({ state }) => state.day > ACADEMY_DAY, false, ({ state }) => {
+        const date = calendarDate(state.day, GAME_CONFIG.firstYear)
+        return `${date.month}月${date.day}日になり、建設や街の収支が更新されました。`
+      }), ['右上の通常速度（▶）で再開できます。'], undefined, 1),
   ] },
   { id: 'camera', chapter: 2, version: 1, title: '街を歩く', description: '移動・ズーム・施設の選択', scenario: 'campus', station: site.hall, requires: ['camera'], steps: [
     action('街を見回す', 'ドラッグやWASDで地図を移動し、スクロールや＋／−で距離を変えます。', [
@@ -102,12 +116,15 @@ export const academyLessons: readonly Lesson[] = [
   ] },
   { id: 'roads', chapter: 3, version: 1, title: '道をつなぐ', description: '道路・撤去・橋を使う', scenario: 'roads', station: { x: 26, y: 46 }, requires: ['roads'], steps: [
     action('途切れた道路をつなぐ', '両端の既存道路を土の道で結びます。道がつながると建物に出入りできます。',
-      check('区切れた区間に連続した接続がある', ({ state }) => connectedRoad(state, row(46, 25, 29))),
+      check('区切れた区間に連続した接続がある', ({ state }) => connectedRoad(state, row(46, 25, 29)),
+        false, '途切れていた道路の両端がつながり、この区間を通れるようになりました。'),
       ['道路ツールで色付きの丸から白い丸へドラッグします。'], { tool: 'road', road: 'street', target: { kind: 'line', tool: 'road', points: row(46, 25, 29) } }),
     action('練習用の行き止まりを片づける', '短い脇道の先端を撤去します。道路を撤去すると、沿道の入口も変わります。',
-      check('指定した先端の道路を撤去', ({ state }) => !tileAt(state.map, site.remove)?.road), ['左の「撤去」で枠内をクリックします。'], { tool: 'bulldoze', target: plot(site.remove) }),
+      check('指定した先端の道路を撤去', ({ state }) => !tileAt(state.map, site.remove)?.road,
+        false, '脇道の先端の1マスが空き地に戻りました。'), ['左の「撤去」で枠内をクリックします。'], { tool: 'bulldoze', target: plot(site.remove) }),
     action('水路に橋を架ける', '水の両側の陸地を石橋でつなぎます。', check('両岸をつなぐ橋がある', ({ state }) =>
-      connectedRoad(state, row(46, 53, 56)) && row(46, 54, 55).every(point => tileAt(state.map, point)?.road?.kind === 'bridge')),
+      connectedRoad(state, row(46, 53, 56)) && row(46, 54, 55).every(point => tileAt(state.map, point)?.road?.kind === 'bridge'),
+      false, '石橋が両岸の道路につながり、水路を渡れるようになりました。'),
       ['道路の種類を「石橋」に替え、丸印のある岸同士をドラッグします。'], { tool: 'road', road: 'bridge', target: { kind: 'line', tool: 'road', points: row(46, 53, 56) } }),
   ] },
   { id: 'housing', chapter: 4, version: 1, title: '人々の暮らし', description: '住宅地をつくって入居まで見る', scenario: 'campus', station: academyPlots.residential, requires: ['zones'], steps: zoneSteps('residential', '住宅') },
@@ -123,7 +140,9 @@ export const academyLessons: readonly Lesson[] = [
   { id: 'finances', chapter: 7, version: 1, title: '領主の財政', description: '税率を調整し維持費をまかなう', scenario: 'finances', station: site.hall, requires: ['economy'], steps: [
     action('赤字の原因を探す', '保有資金を選び、税収と維持費の差を確認します。', panel('財政を表示', 'finances'), ['画面上部の保有資金か月次収支をクリックします。'], { side: 'finances' }),
     action('月次収支を改善', '税率を調整して黒字にします。税を上げすぎると人口や商業需要が落ちることがあります。',
-      check('月次見込が黒字に変わった', ({ state }) => state.metrics.monthBalance > 0), ['住宅と商業の税率を数ポイントずつ上げ、収支を見比べます。'], { side: 'finances' }),
+      check('月次見込が黒字に変わった', ({ state }) => state.metrics.monthBalance > 0, false,
+        ({ state }) => `月の税収が維持費を上回り、収支見込みが ＋${state.metrics.monthBalance.toLocaleString('ja-JP')} G になりました。`),
+      ['住宅と商業の税率を数ポイントずつ上げ、収支を見比べます。'], { side: 'finances' }),
     action('月をまたいで実績を確認', '黒字の見込が、月初に実際の収支に記録されることを確かめます。',
       check('黒字の月が記録された', ({ state }) => state.history.some(month => month.day > ACADEMY_DAY && month.balance > 0)), ['一月は30日です。15日送りを利用できます。'], undefined, 15),
   ] },
@@ -249,7 +268,8 @@ export const academyLessons: readonly Lesson[] = [
     action('池のそばに取水の塔を建てる', '池や川のそばから生活用水をくみ上げます。取水の塔には既設の魔導管から基礎魔力が届きます。', placed('water', site.intake),
       ['「水道」から「取水の塔」を選び、池と石畳の間の印に建てます。'], prepared('water', site.intake)),
     action('水道管をつなぎ住宅へ配水', '道路の下で切れた水道管をつなぎます。取水の塔の工事が終わると住宅に水が届きます。',
-      check('実習住宅に生活用水が到達', ({ state }) => utilityNetwork(state).at(site.campusHome).water >= .95),
+      check('実習住宅に生活用水が到達', ({ state }) => utilityNetwork(state).at(site.campusHome).water >= .95,
+        false, ({ state }) => `水道管を通って実習住宅に水が届き、給水率が${Math.round(utilityNetwork(state).at(site.campusHome).water * 100)}%になりました。`),
       ['水道管の両端をつなぎます。生活用水の管は、魔力を運ぶ魔導管と別です。'],
       { tool: 'water', utility: 'waterPipe', overlay: 'water', target: { kind: 'line', tool: 'waterPipe', points: row(34, 39, 41) } }, 15),
     action('生活排水を処理する', '浄化庭園を同じ水道網につなぎます。植物と水槽で処理した水を戻し、住宅近くの汚染を抑えます。',

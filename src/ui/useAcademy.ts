@@ -14,8 +14,8 @@ export function useAcademy(city: CityController) {
 
   function save(next = saved.current, state = live.current.state, force = true) {
     if (!next.active) return false
-    const { lesson, step, status, hint, checked } = next.active
-    const key = `${lesson}:${step}:${status}:${hint}:${checked.join()}:${state.day}:${state.revision}`
+    const { lesson, step, status, hint, checked, result } = next.active
+    const key = `${lesson}:${step}:${status}:${hint}:${checked.join()}:${Boolean(result)}:${state.day}:${state.revision}`
     if (!force && checkpoint.current === key) return true
     const ok = writeProgress(next, state)
     if (ok) checkpoint.current = key
@@ -68,8 +68,9 @@ export function useAcademy(city: CityController) {
 
   const attempt = progress.active
   const lesson = attempt && lessonById(attempt.lesson)
-  const step = attempt?.status === 'active' ? lesson?.steps[attempt.step] : undefined
-  const answers = city.isAcademy && attempt && lesson && step?.kind === 'action' ? checkAnswers(lesson, attempt, context()) : []
+  const stepIndex = attempt ? attempt.step - Number(Boolean(attempt.result)) : 0
+  const step = attempt && (attempt.result || attempt.status === 'active') ? lesson?.steps[stepIndex] : undefined
+  const answers = city.isAcademy && attempt && lesson && !attempt.result && step?.kind === 'action' ? checkAnswers(lesson, attempt, context()) : []
 
   function advance(acknowledge = false) {
     if (!live.current.isAcademy) return
@@ -101,7 +102,7 @@ export function useAcademy(city: CityController) {
   }, [city.isAcademy])
 
   return {
-    progress, attempt, lesson, step, answers, enter, start, flush: () => save(), acknowledge: () => advance(true),
+    progress, attempt, lesson, step, stepIndex, answers, enter, start, flush: () => save(), acknowledge: () => advance(true),
     reset: () => lesson ? start(lesson.id, true) : false,
     skip: () => { const next = skipAttempt(saved.current); if (next !== saved.current) update(next) },
     reveal: () => { const current = saved.current; if (current.active) update({ ...current, active: { ...current.active, hint: current.active.hint + 1 } }) },

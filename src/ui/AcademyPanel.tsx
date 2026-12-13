@@ -60,8 +60,10 @@ export function AcademyPanel({ city, course, exit, openBook }: { city: CityContr
   const [collapsed, setCollapsed] = useState(false)
   const [confirm, setConfirm] = useState<'reset' | 'skip' | null>(null)
   const panel = useRef<HTMLElement>(null)
-  const { lesson, attempt, step, progress } = course
-  const guide = step?.kind === 'action' ? step.guide : undefined
+  const resultPanel = useRef<HTMLDivElement>(null)
+  const { lesson, attempt, step, stepIndex, progress } = course
+  const result = attempt?.result
+  const guide = !result && step?.kind === 'action' ? step.guide : undefined
   const marker = guide?.target
   useEffect(() => {
     city.tutorialHint.current = collapsed ? undefined : marker
@@ -81,9 +83,14 @@ export function AcademyPanel({ city, course, exit, openBook }: { city: CityContr
     fit()
     return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
   }, [])
+  useEffect(() => {
+    if (result && !collapsed) resultPanel.current?.scrollIntoView({ block: 'nearest' })
+  }, [result, collapsed, city.side])
 
   if (!lesson || !attempt) return null
   const hints = step?.kind === 'action' ? step.hints.slice(0, attempt.hint) : []
+  const cleared = attempt.status === 'completed'
+  const resultTitle = cleared ? '課題クリア' : 'ステップ達成'
   const total = academyLessons.filter(item => lessonById(item.id)).length
   const completed = academyLessons.filter(item => progress.completed[item.id]).length
   const next = academyLessons.find(item => item.chapter > lesson.chapter && lessonById(item.id))
@@ -92,9 +99,11 @@ export function AcademyPanel({ city, course, exit, openBook }: { city: CityContr
     if (marker) city.renderer.current?.focusGuide(guideBounds(marker), panel.current?.getBoundingClientRect().bottom ?? 0)
     else if (!guide?.side && !guide?.overlay) city.cameraCenter(lesson.station, true)
   }
-  return <aside ref={panel} className={`window academy-panel${collapsed ? ' collapsed' : ''}`} aria-label="学園の課題">
+  return <>
+  <aside ref={panel} className={`window academy-panel${collapsed ? ' collapsed' : ''}`} aria-label="学園の課題">
     <header>
       <Albrecht /><div><strong>魔導士アルベル</strong><span>第{String(lesson.chapter).padStart(2, '0')}章 · {lesson.title}</span></div>
+      {collapsed && result && <strong className="academy-collapsed-result">{resultTitle}</strong>}
       <button aria-label={collapsed ? '課題の説明を開く' : '課題の説明をたたむ'} onClick={() => setCollapsed(!collapsed)}>
         {collapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
       </button>
@@ -114,23 +123,36 @@ export function AcademyPanel({ city, course, exit, openBook }: { city: CityContr
       </div>
       <div className="academy-meter"><progress aria-label="この課題の進行" max={lesson.steps.length} value={attempt.step} /><span>{attempt.step} / {lesson.steps.length}</span></div>
       <p className="academy-completed">修了 {completed} / {total} 課題</p>
-      {step ? <section className="academy-brief" key={`${lesson.id}:${attempt.step}`}>
+      {step ? <section className="academy-brief" key={`${lesson.id}:${stepIndex}`}>
         <h2>{step.title}</h2><p>{step.text}</p>
         {step.kind === 'reading' ? <button className="solid wide" onClick={course.acknowledge}>説明を確認した</button> : <>
-          <ul className="academy-checks" aria-label="達成条件">{step.checks.map(({ label }, i) => <li key={label} className={course.answers[i] ? 'done' : ''}>
-            {course.answers[i] ? <Check size={14} aria-label="達成" /> : <span className="check-box" aria-label="未達成" />}{label}</li>)}</ul>
-          {hints.map(hint => <p className="academy-hint" key={hint}>{hint}</p>)}
-          <div className="academy-actions">
-            {guide && <button className="solid" onClick={jump}><MapPin size={14} />{marker ? '目印へ移動' : '操作を開く'}</button>}
-            {step.advanceDays && <button onClick={() => city.advanceAcademy(step.advanceDays!)}><Clock3 size={14} />{step.advanceDays}日進める</button>}
-            {attempt.hint < step.hints.length && <button onClick={course.reveal}><CircleHelp size={14} />ヒント</button>}
+          <div className={result ? 'academy-result' : undefined} ref={resultPanel} role="status">
+            {result && <strong>{resultTitle}</strong>}
+            <ul className="academy-checks" aria-label={result ? '達成した条件' : '達成条件'}>{step.checks.map(({ label }, i) => {
+              const done = Boolean(result) || course.answers[i]
+              return <li key={label} className={done ? 'done' : ''}>
+                {done ? <Check size={14} aria-label="達成" /> : <span className="check-box" aria-label="未達成" />}{result?.[i] ?? label}
+              </li>
+            })}</ul>
           </div>
+          {result ? <button className="solid wide" onClick={() => {
+            if (cleared && next) course.start(next.id)
+            else course.acknowledge()
+            if (panel.current) panel.current.scrollTop = 0
+          }}>{cleared ? next ? '次の課題へ' : '結果を確認した' : '次のステップへ'}</button> : <>
+            {hints.map(hint => <p className="academy-hint" key={hint}>{hint}</p>)}
+            <div className="academy-actions">
+              {guide && <button className="solid" onClick={jump}><MapPin size={14} />{marker ? '目印へ移動' : '操作を開く'}</button>}
+              {step.advanceDays && <button onClick={() => city.advanceAcademy(step.advanceDays!)}><Clock3 size={14} />{step.advanceDays}日進める</button>}
+              {attempt.hint < step.hints.length && <button onClick={course.reveal}><CircleHelp size={14} />ヒント</button>}
+            </div>
+          </>}
         </>}
       </section> : <section className="academy-brief" aria-live="polite">
         <h2>{attempt.status === 'completed' ? '課題を修了しました' : '課題をスキップしました'}</h2>
         {next && <button className="solid wide" onClick={() => course.start(next.id)}>次の課題へ</button>}
       </section>}
-      {confirm && <div className="academy-confirm" role="alert">
+      {confirm && !cleared && <div className="academy-confirm" role="alert">
         <p>{confirm === 'reset' ? '現在の実習を開始時点に戻します。' : 'この課題をスキップとして記録します。'}</p>
         <div className="academy-actions"><button onClick={() => setConfirm(null)}>キャンセル</button><button className="solid" onClick={() => {
           if (confirm === 'reset') course.reset()
@@ -147,4 +169,6 @@ export function AcademyPanel({ city, course, exit, openBook }: { city: CityContr
       </footer>
     </>}
   </aside>
+  {result && city.side && <button className="window academy-result-shortcut" onClick={() => { city.setSide(null); setCollapsed(false) }}><Check size={15} />達成した内容を見る</button>}
+  </>
 }

@@ -37,6 +37,10 @@ function drill(id) {
       ? lesson.steps[old].checks.filter((_, index) => !checkAnswers(lesson, attempt, context)[index]).map(item => item.label)
       : []
     assert.equal(progress.active.step, old + 1, `${id} / ${lesson.steps[old].title} ${conditions.join('、')}`)
+    if (lesson.steps[old].kind === 'action') {
+      assert.equal(progress.active.result.length, lesson.steps[old].checks.length)
+      progress = progressStep(progress, context, true)
+    }
   }
   return {
     game, step, read: () => step({}, true),
@@ -189,6 +193,35 @@ test('the interrupted delivery network and water shortage require working repair
   shortages.finished()
 })
 
+test('a completed action keeps its result until acknowledged, including after reload and on the last step', () => {
+  const lesson = lessonById('delivery')
+  const game = createAcademyCity(lesson.scenario)
+  const initial = { ...blankProgress(), active: beginAttempt(lesson, blankProgress()) }
+  const context = (view = {}) => lessonContext(game.state, observation(view))
+  const network = progressStep(initial, context({ overlay: 'manaNetwork' }))
+  assert.deepEqual(network.active.result, ['魔導管の接続を表示'])
+
+  wire(game, sites.pipeStart, sites.pipeEnd)
+  assert.equal(progressStep(network, context()), network)
+  const ready = progressStep(network, context(), true)
+  assert.equal(ready.active.step, 1)
+  assert.equal(ready.active.result, undefined)
+  const supplied = progressStep(ready, context())
+  assert.equal(supplied.active.step, 2)
+  assert.match(supplied.active.result[0], /実習住宅に火と水の魔力が届き/)
+
+  const saved = decodeProgress(JSON.stringify({ ...supplied, snapshot: serializeGame(game.state) }))
+  assert.deepEqual(saved.active.result, supplied.active.result)
+  assert.ok(resumeState(saved))
+  assert.equal(progressStep(saved, context({ overlay: 'manaRange' })), saved)
+  const finish = progressStep(progressStep(saved, context(), true), context({ overlay: 'manaRange' }))
+  assert.equal(finish.active.status, 'completed')
+  assert.equal(finish.completed.delivery, lesson.version)
+  const restoredFinish = decodeProgress(JSON.stringify(finish))
+  assert.deepEqual(restoredFinish.active.result, ['魔導塔の供給範囲を表示'])
+  assert.equal(progressStep(restoredFinish, context(), true).active.result, undefined)
+})
+
 test('storage teaches both actual accumulation and release, and priorities permit multiple outcomes', () => {
   const storage = drill('storage')
   storage.place('manaStorage', sites.store)
@@ -328,11 +361,13 @@ test('normal saves, academy checkpoints, skip, replay and content versions are i
     assert.equal((await loadGame()).name, '通常都市のセーブ')
     const loaded = readProgress()
     assert.equal(loaded.active.step, 1)
+    assert.deepEqual(loaded.active.result, ['魔導管の接続を表示'])
     assert.ok(tile(academyGame(resumeState(loaded)), practiceTile).powerLine)
     const reset = createAcademyCity(delivery.scenario)
     assert.equal(tile(reset, practiceTile).powerLine, undefined)
     const skipped = skipAttempt(loaded)
     assert.equal(skipped.active.status, 'skipped')
+    assert.equal(skipped.active.result, undefined)
     assert.equal(skipped.completed.delivery, undefined)
     assert.equal(lessonStatus(delivery, skipped), 'スキップ')
     assert.equal(lessonStatus({ ...lessonById('first'), version: 2 }, skipped), '更新あり')

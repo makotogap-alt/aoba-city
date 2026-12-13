@@ -6,6 +6,7 @@ export const ACADEMY_STORAGE_KEY = 'arcana-city.academy.v1'
 export interface Attempt {
   lesson: string; version: number; step: number; checked: number[]; hint: number;
   status: 'active' | 'completed' | 'skipped';
+  result?: string[];
 }
 export interface AcademyProgress {
   format: 1; content: number; completed: Record<string, number>; skipped: Record<string, number>;
@@ -34,7 +35,10 @@ export function decodeProgress(raw: string | null): AcademyProgress {
     const current = active.version === lesson.version ? lesson.steps[active.step] : undefined
     const checked = current?.kind === 'action' && Array.isArray(active.checked)
       ? [...new Set(active.checked.filter(index => integer(index) && index < current.checks.length && current.checks[index].remember))] : []
-    progress.active = { lesson: lesson.id, version: active.version, step: active.step, checked, hint: integer(active.hint) ? active.hint : 0, status: active.status }
+    const previous = active.version === lesson.version && active.status !== 'skipped' ? lesson.steps[active.step - 1] : undefined
+    const result = previous?.kind === 'action' && Array.isArray(active.result)
+      && active.result.length === previous.checks.length && active.result.every(item => typeof item === 'string') ? active.result : undefined
+    progress.active = { lesson: lesson.id, version: active.version, step: active.step, checked, hint: integer(active.hint) ? active.hint : 0, status: active.status, result }
     if (typeof value.snapshot === 'string' && value.snapshot.length <= 4_000_000) progress.snapshot = value.snapshot
     return progress
   } catch { return blankProgress() }
@@ -72,7 +76,9 @@ export function checkAnswers(lesson: Lesson, attempt: Attempt, context: LessonCo
 export function progressStep(progress: AcademyProgress, context: LessonContext, acknowledge = false): AcademyProgress {
   const attempt = progress.active
   const lesson = attempt && lessonById(attempt.lesson)
-  if (!lesson || !attempt || attempt.status !== 'active' || attempt.version !== lesson.version) return progress
+  if (!lesson || !attempt || attempt.version !== lesson.version) return progress
+  if (attempt.result) return acknowledge ? { ...progress, active: { ...attempt, result: undefined } } : progress
+  if (attempt.status !== 'active') return progress
   const step = lesson.steps[attempt.step]
   if (!step) return progress
   if (step.kind === 'reading' && !acknowledge) return progress
@@ -84,7 +90,10 @@ export function progressStep(progress: AcademyProgress, context: LessonContext, 
       return checked.length === attempt.checked.length ? progress : { ...progress, active: { ...attempt, checked } }
     }
   }
-  const next = { ...attempt, step: attempt.step + 1, hint: 0, checked: [] }
+  const next: Attempt = { ...attempt, step: attempt.step + 1, hint: 0, checked: [] }
+  if (step.kind === 'action') {
+    next.result = step.checks.map(({ label, outcome }) => typeof outcome === 'function' ? outcome(context) : outcome ?? label)
+  }
   if (next.step < lesson.steps.length) return { ...progress, active: next }
   lesson.onComplete?.(context)
   return { ...progress, active: { ...next, status: 'completed' }, completed: { ...progress.completed, [lesson.id]: lesson.version } }
@@ -93,7 +102,7 @@ export function progressStep(progress: AcademyProgress, context: LessonContext, 
 export function skipAttempt(progress: AcademyProgress): AcademyProgress {
   const active = progress.active
   if (!active || active.status !== 'active') return progress
-  return { ...progress, active: { ...active, status: 'skipped' }, skipped: { ...progress.skipped, [active.lesson]: active.version } }
+  return { ...progress, active: { ...active, status: 'skipped', result: undefined }, skipped: { ...progress.skipped, [active.lesson]: active.version } }
 }
 
 export function lessonStatus(lesson: Lesson, progress: AcademyProgress): string {
