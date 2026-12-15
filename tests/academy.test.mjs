@@ -9,7 +9,7 @@ const { occupiedPoints } = await vite.ssrLoadModule('/src/sim/BuildingSystem.ts'
 const { defaultPriority } = await vite.ssrLoadModule('/src/sim/MagicConfig.ts')
 const { FACILITIES } = await vite.ssrLoadModule('/src/sim/config.ts')
 const { deserializeGame, loadGame, saveGame, serializeGame } = await vite.ssrLoadModule('/src/sim/SaveSystem.ts')
-const { ACADEMY_DAY, academyGame, academyPlots, academySites: sites, createAcademyCity } = await vite.ssrLoadModule('/src/learning/AcademyCity.ts')
+const { ACADEMY_DAY, academyGame, academyPlots, academySites: sites, createAcademyCity, industrySites } = await vite.ssrLoadModule('/src/learning/AcademyCity.ts')
 const { academyLessons, lessonById, lessonContext, studyFeatures } = await vite.ssrLoadModule('/src/learning/AcademyLessons.ts')
 const {
   ACADEMY_STORAGE_KEY, beginAttempt, blankProgress, checkAnswers, decodeProgress, lessonStatus,
@@ -37,10 +37,12 @@ function drill(id) {
       ? lesson.steps[old].checks.filter((_, index) => !checkAnswers(lesson, attempt, context)[index]).map(item => item.label)
       : []
     assert.equal(progress.active.step, old + 1, `${id} / ${lesson.steps[old].title} ${conditions.join('、')}`)
+    const result = progress.active.result
     if (lesson.steps[old].kind === 'action') {
       assert.equal(progress.active.result.length, lesson.steps[old].checks.length)
       progress = progressStep(progress, context, true)
     }
+    return result
   }
   return {
     game, step, read: () => step({}, true),
@@ -59,17 +61,19 @@ function drill(id) {
   }
 }
 
-test('24 playable lessons build deterministic 100×100 cities and gate missing features', () => {
-  assert.equal(academyLessons.length, 24)
-  assert.equal(new Set(academyLessons.map(lesson => lesson.chapter)).size, 24)
-  assert.equal(new Set(academyLessons.map(lesson => lesson.id)).size, 24)
+test('34 playable lessons build deterministic 100×100 cities and gate missing features', () => {
+  assert.equal(academyLessons.length, 34)
+  assert.equal(new Set(academyLessons.map(lesson => lesson.chapter)).size, 34)
+  assert.equal(new Set(academyLessons.map(lesson => lesson.id)).size, 34)
   assert.equal(lessonById('not-implemented'), undefined)
   assert.equal(lessonById('delivery', studyFeatures.filter(feature => feature !== 'magic')), undefined)
+  assert.equal(lessonById('logging', studyFeatures.filter(feature => feature !== 'production')), undefined)
+  const industryScenarios = new Set(academyLessons.filter(lesson => lesson.chapter >= 25).map(lesson => lesson.scenario))
   for (const scenario of new Set(academyLessons.map(lesson => lesson.scenario))) {
     const state = createAcademyCity(scenario).state
     assert.equal(state.map.width, 100)
     assert.equal(state.map.height, 100)
-    assert.equal(state.day, ACADEMY_DAY)
+    assert.equal(state.day, ACADEMY_DAY + Number(industryScenarios.has(scenario)))
     assert.equal(state.name, 'アルカナ学園都市')
     assert.ok(state.metrics.population > 100)
     const payload = serializeGame(state)
@@ -95,6 +99,103 @@ test('orientation, pan, zoom and inspection reflect real observations', () => {
   camera.pending({ side: 'inspect', selected: p(3, 3) }, true)
   camera.inspect(sites.hall)
   camera.finished()
+})
+
+const resourceView = kind => ({ side: 'resources', actions: ['resource:' + kind] })
+
+test('industry fieldwork reads real deposits, harvests timber and consumes it to make planks', () => {
+  const geology = drill('geology')
+  geology.pending({ overlay: 'resource-timber' }, true)
+  geology.pending({ overlay: 'resource-ore' })
+  geology.step({ overlay: 'resource-crystals' })
+  geology.pending({ overlay: 'resource-remaining' })
+  geology.step({ side: 'inspect', overlay: 'resource-remaining', selected: industrySites.forest })
+  geology.finished()
+
+  for (const [id, kind, site, resource] of [
+    ['logging', 'loggingCamp', industrySites.timber, 'timber'],
+    ['sawmilling', 'sawmill', industrySites.saw, 'planks'],
+  ]) {
+    const lesson = drill(id)
+    lesson.pending({}, true)
+    lesson.place(kind, site)
+    lesson.step()
+    lesson.pending(resourceView(resource), true)
+    lesson.game.advance(15)
+    lesson.step(resourceView(resource))
+    lesson.finished()
+  }
+})
+
+test('industrial shortages can be diagnosed and repaired through roads, recovery and warehouse capacity', () => {
+  const broken = drill('broken-chain')
+  broken.inspect(industrySites.saw)
+  broken.game.advance(1)
+  broken.pending()
+  ok(broken.game.roadLine(p(12, 84), p(12, 88), { kind: 'cobble' }))
+  broken.game.advance(1)
+  broken.step()
+  broken.finished()
+
+  const reserves = drill('limited-reserves')
+  reserves.inspect(industrySites.iron)
+  const logger = reserves.game.state.buildings.find(building => building.kind === 'loggingCamp')
+  ok(reserves.game.configureProduction(logger.id, 'stopped'))
+  reserves.game.advance(5)
+  reserves.step()
+  reserves.finished()
+
+  const full = drill('full-storage')
+  full.inspect(industrySites.timber)
+  full.pending()
+  full.place('warehouse', industrySites.warehouse)
+  full.game.advance(15)
+  full.step()
+  full.finished()
+})
+
+test('industry magic exercises record the measured gain from supplying fire and combining water with wood', () => {
+  const lesson = drill('powered-sawmill')
+  lesson.inspect(industrySites.saw)
+  lesson.pending({}, true)
+  wire(lesson.game, p(18, 81), p(21, 81))
+  lesson.pending()
+  lesson.game.advance(1)
+  const result = lesson.step().join(' ')
+  assert.match(result, /板材生産 30 → 42／日/)
+  assert.match(result, /木材消費 40 → 56／日/)
+  lesson.finished()
+
+  const farm = drill('growth-fields')
+  wire(farm.game, p(48, 83), p(48, 86))
+  farm.game.advance(1)
+  farm.step()
+  farm.pending({}, true)
+  wire(farm.game, p(57, 83), p(57, 86))
+  farm.game.advance(1)
+  assert.match(farm.step().join(' '), /成長魔法.+ → /)
+  farm.finished()
+})
+
+test('arcane industry produces real devices and sustains linked production for three days', () => {
+  const artifice = drill('artifice')
+  artifice.step(resourceView('parts'))
+  artifice.place('deviceWorks', industrySites.device)
+  artifice.step()
+  artifice.pending({}, true)
+  artifice.game.advance(15)
+  artifice.step()
+  artifice.finished()
+
+  const city = drill('industrial-city')
+  city.pending({}, true)
+  for (const [kind, site] of [
+    ['sawmill', industrySites.saw], ['materialsWorks', industrySites.stoneWorks],
+    ['partsWorks', industrySites.parts], ['deviceWorks', industrySites.device],
+  ]) city.place(kind, site)
+  city.game.advance(18)
+  city.step()
+  city.finished()
 })
 
 test('columns of real roads, demolition and a bridge fulfil the road lesson', () => {

@@ -1,4 +1,4 @@
-import { BookOpen, Box, Droplet, Droplets, Flame, Gem, Plus, Recycle, Shield, Sprout, TreeDeciduous, Wheat, Zap } from 'lucide-react'
+import { Axe, BookOpen, Box, BrickWall, CookingPot, Droplet, Droplets, Flame, Gem, Layers3, Mountain, Pickaxe, Plus, Recycle, Settings2, Shield, Sprout, TreeDeciduous, WandSparkles, Wheat, Zap } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { FacilityKind } from '../sim/types'
 import { FACILITY_COLORS } from '../visual/FacilityTheme'
@@ -8,6 +8,8 @@ const glyphs: Record<FacilityKind, LucideIcon> = {
   hospital: Plus, police: Shield, fire: Flame, park: TreeDeciduous,
   manaFire: Flame, manaWater: Droplet, manaWood: Sprout, manaTower: Gem, manaStorage: Box,
   farm: Wheat, magicFarm: Sprout,
+  loggingCamp: Axe, quarry: Mountain, ironMine: Pickaxe, crystalMine: Gem, sawmill: Layers3, smelter: Flame,
+  materialsWorks: BrickWall, foodWorks: CookingPot, partsWorks: Settings2, deviceWorks: WandSparkles, warehouse: Box,
 }
 
 export function FacilityBadge({ kind }: { kind: FacilityKind }) {

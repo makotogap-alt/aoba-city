@@ -42,6 +42,7 @@ export function MagicPanel({ city, onShortageHelp }: { city: CityController; onS
   const [shortagesOpen, setShortagesOpen] = useState(false)
   const [shortagePage, setShortagePage] = useState(0)
   const snapshot = magicSnapshot(city.state)
+  const food = city.state.industry?.history.at(-1)
   const scope = snapshot.networks.find(network => String(network.id) === selected)
   const priority = ensureMagic(city.state).priority
   const move = (index: number, direction: number) => {
@@ -69,7 +70,7 @@ export function MagicPanel({ city, onShortageHelp }: { city: CityController; onS
       <span>{snapshot.actual ? '日次実績' : '日次の見込み'}</span>
     </div>
     <Balances attributes={scope?.attributes ?? snapshot.attributes} />
-    <p className="panel-copy mana-summary">食料 {amount(snapshot.food)}／日 · 生成施設の労働者 {snapshot.workersAssigned} / {snapshot.workersRequired} 人</p>
+    <p className="panel-copy mana-summary">食料供給 {food ? amount(food.meals) + ' / ' + amount(food.foodDemand) : '日次集計前'} · 生成施設の労働者 {snapshot.workersAssigned} / {snapshot.workersRequired} 人</p>
     <div className="mana-actions">
       <button aria-pressed={city.overlay === 'manaNetwork'} onClick={() => city.setOverlay(city.overlay === 'manaNetwork' ? 'none' : 'manaNetwork')}>魔導網</button>
       <button aria-pressed={city.overlay === 'manaRange'} onClick={() => city.setOverlay(city.overlay === 'manaRange' ? 'none' : 'manaRange')}>供給範囲</button>

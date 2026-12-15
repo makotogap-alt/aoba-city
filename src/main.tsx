@@ -125,7 +125,7 @@ function Game() {
       <DemandCard city={city} />
       <SidePanel city={city} onTutorial={() => toggleTutorial(true)} onBook={id => setBook(id ?? '')} onAcademy={goAcademy} onTitle={toTitle} onLeaveExample={returnFromExample} />
       {city.isAcademy
-        ? <AcademyPanel city={city} course={course} exit={toTitle} openBook={() => setBook('')} />
+        ? <AcademyPanel city={city} course={course} exit={toTitle} openBook={id => setBook(id ?? '')} />
         : tutorialOpen && !city.isExample && <Tutorial city={city} onClose={() => toggleTutorial(false)} />}
       {city.isExample && <section className="window example-status" aria-label="見本の街を見学">
         <label className="example-district">

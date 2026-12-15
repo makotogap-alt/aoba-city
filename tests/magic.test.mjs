@@ -82,8 +82,10 @@ test('all three sources travel in one conduit, and overlapping towers count a lo
   close(snapshot.attributes.WATER.generated, 80)
   close(snapshot.attributes.WOOD.generated, 64)
   assert.deepEqual(at(game, house).received, { FIRE: 1, WATER: 2 })
-  close(snapshot.networks[0].attributes.FIRE.demand, 1)
-  close(snapshot.attributes.FIRE.consumed, 1)
+  // The farm now takes optional fire for life-heat. Its overlapping towers still count it only once.
+  const fireDemand = at(game, house).demand.FIRE + at(game, farm).demand.FIRE
+  close(snapshot.networks[0].attributes.FIRE.demand, fireDemand)
+  close(snapshot.attributes.FIRE.consumed, fireDemand)
   assert.equal(at(game, house).network, at(game, tower).network)
   assert.equal(at(game, outside).network, undefined)
   close(at(game, outside).utilityPower, 0)

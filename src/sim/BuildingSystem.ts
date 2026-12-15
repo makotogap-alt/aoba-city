@@ -1,5 +1,7 @@
 import { FACILITIES, GAME_CONFIG, ZONE_CAPACITY, buildingLabel, isFacilityKind, isZoneKind } from './config'
 import { inPlayable, tileAt, watersideTiles } from './MapSystem'
+import { INDUSTRY_BUILD_DAYS, RESOURCES, isIndustryFacility } from './IndustryConfig'
+import { materialNeeds, refundMaterials, reserveMaterials } from './IndustryInventory'
 import type { MagicBuildingReport } from './MagicSystem'
 import type { ActionResult, Building, BuildingKind, CityMap, Density, GameState, Point, ZoneKind } from './types'
 
@@ -104,26 +106,32 @@ export function planBuilding(state: GameState, point: Point, kind: BuildingKind,
     }
     const entrance = findEntrance(state.map, footprint)
     if (!entrance) continue
-    if (state.funds < cost && cost > 0) return { ok: false, message: '建設資金が不足しています。', cost, points }
+    const materials = materialNeeds(state, kind, entrance)
+    if (state.funds < cost && cost > 0) return { ok: false, message: '建設資金が不足しています。', cost, points, materials }
+    const missing = materials.filter(item => item.available < item.required)
+    if (missing.length) return { ok: false, message: missing.map(item => RESOURCES[item.kind].label).join('・') + 'が接続地区で不足しています。', cost, points, materials }
     const building: Omit<Building, 'id'> = {
       kind, ...footprint, density,
       variant: seed % 64,
       level: 1,
       builtAt: state.day,
-      readyAt: state.day + GAME_CONFIG.constructionDays,
+      readyAt: state.day + (isIndustryFacility(kind) ? INDUSTRY_BUILD_DAYS : GAME_CONFIG.constructionDays),
       occupants: 0,
       capacity: facility?.capacity ?? ZONE_CAPACITY[zone!][density],
       condition: 1,
       entrance,
     }
-    return { ok: true, message: '建設を開始します。', cost, building, points }
+    return { ok: true, message: '建設を開始します。', cost, building, points, materials }
   }
   return { ok: false, message: buildable ? '道路に隣接する場所を選んでください。' : '建物を置くための空き地が足りません。', cost, points: preview }
 }
 
 export function commitBuilding(state: GameState, plan: BuildingPlan): ActionResult {
   if (!plan.ok || !plan.building) return plan
-  const building: Building = { ...plan.building, id: state.nextBuildingId++ }
+  if ((plan.cost ?? 0) > state.funds) return { ok: false, message: '建設資金が不足しています。' }
+  const building: Building = { ...plan.building, id: state.nextBuildingId }
+  if (plan.materials?.length && !reserveMaterials(state, building, plan.materials)) return { ok: false, message: '建設資材が不足しています。' }
+  state.nextBuildingId++
   for (const point of occupiedPoints(building)) {
     const tile = tileAt(state.map, point)!
     tile.building = building.id
@@ -146,6 +154,7 @@ export function removeBuildings(state: GameState, ids: Set<number>): Building[] 
   const removed = state.buildings.filter((building) => ids.has(building.id))
   if (!removed.length) return []
   for (const building of removed) {
+    refundMaterials(state, building)
     for (const point of occupiedPoints(building)) {
       const tile = tileAt(state.map, point)
       if (tile?.building === building.id) delete tile.building

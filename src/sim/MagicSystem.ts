@@ -1,4 +1,4 @@
-import { GAME_CONFIG } from './config'
+import { PRODUCTION_MODES, PRODUCTION_RECIPES, productionRecipe, type ProductionRecipe } from './IndustryConfig'
 import {
   activeAttributes, attributeKeys, defaultPriority, isGenerator, MAGIC_FUSIONS, MAGIC_GENERATORS,
   MANA_STORAGE_CAPACITY, MANA_TOWER_RANGE, type MagicAmounts, type MagicAttribute,
@@ -6,9 +6,10 @@ import {
 } from './MagicConfig'
 import { ensureMagic, extractionSites, lotCenter } from './ManaResources'
 import { adjacentComponents, lineComponent, utilityTopology } from './UtilityTopology'
+import { workforceCount } from './Workforce'
 import type { Building, BuildingKind, GameState, Point } from './types'
 
-interface Recipe { priority: MagicPriority; demand: MagicAmounts; fusion?: MagicFusion }
+interface Recipe { priority: MagicPriority; demand: MagicAmounts; fusion?: MagicFusion; production?: true }
 const housing: Record<Building['density'], MagicAmounts> = {
   low: { FIRE: 1, WATER: 2 }, medium: { FIRE: 2, WATER: 4, WOOD: 1 }, high: { FIRE: 4, WATER: 8, WOOD: 2 },
 }
@@ -16,8 +17,6 @@ const recipes: Partial<Record<BuildingKind, Recipe>> = {
   water: { priority: 'infrastructure', demand: { FIRE: 6 } },
   sewage: { priority: 'infrastructure', demand: { FIRE: 4, WOOD: 4 }, fusion: 'lifeHeat' },
   waste: { priority: 'infrastructure', demand: { FIRE: 8, WATER: 2 }, fusion: 'steam' },
-  farm: { priority: 'food', demand: { WATER: 3, WOOD: 2 }, fusion: 'growth' },
-  magicFarm: { priority: 'food', demand: { WATER: 10, WOOD: 12 }, fusion: 'growth' },
   hospital: { priority: 'medical', demand: { FIRE: 1, WATER: 4, WOOD: 2 }, fusion: 'lifeHeat' },
   park: { priority: 'civic', demand: { WATER: 2, WOOD: 5 }, fusion: 'growth' },
   school: { priority: 'civic', demand: { FIRE: 2, WATER: 2, WOOD: 1 } },
@@ -25,8 +24,16 @@ const recipes: Partial<Record<BuildingKind, Recipe>> = {
   fire: { priority: 'infrastructure', demand: { WATER: 4 } },
 }
 
-export function magicRecipe(building: Pick<Building, 'kind' | 'density' | 'variant' | 'scenic'>): Recipe | undefined {
+export function magicRecipe(building: Pick<Building, 'kind' | 'density' | 'variant' | 'scenic' | 'recipe' | 'productionMode'>): Recipe | undefined {
   if (building.scenic) return
+  const production = productionRecipe(building)
+  if (production) {
+    const { magic } = PRODUCTION_RECIPES[production] as ProductionRecipe
+    const factor = PRODUCTION_MODES[building.productionMode ?? 'normal'].mana
+    if (!magic || !factor) return
+    const demand = Object.fromEntries(Object.entries(magic.demand).map(([kind, amount]) => [kind, amount * factor]))
+    return { demand, priority: magic.priority ?? 'industry', fusion: magic.fusion?.kind, production: true }
+  }
   if (building.kind === 'residential') return { priority: 'housing', demand: housing[building.density] }
   if (building.kind === 'commercial') return {
     priority: 'commerce', demand: building.variant % 4 === 0 && building.density !== 'high' ? { FIRE: 3, WATER: 4 } : { FIRE: 2, WATER: 2 },
@@ -148,12 +155,10 @@ function simulate(state: GameState, commit: boolean): { snapshot: MagicSnapshot;
   const changes = new Map<MagicAttribute, Map<number, ManaDeposit>>()
   const stocks = new Map<number, MagicAmounts>()
   const effects: MagicEffects = new Map()
-  let population = 0
   let workersRequired = 0
   for (const building of buildings) {
     const { id, kind } = building
     const eligible = ready(building, day)
-    if (kind === 'residential' && eligible) population += building.occupants
     const recipe = magicRecipe(building)
     const equipment = isGenerator(kind) || kind === 'manaTower' || kind === 'manaStorage'
     if (!recipe && !equipment) continue
@@ -178,7 +183,7 @@ function simulate(state: GameState, commit: boolean): { snapshot: MagicSnapshot;
     } else if (recipe && eligible) consumers.push({ building, report, recipe })
   }
 
-  const workersAssigned = Math.min(workersRequired, Math.floor(population * GAME_CONFIG.workforceRatio))
+  const workersAssigned = Math.min(workersRequired, workforceCount(state))
   const workerRate = workersAssigned / Math.max(1, workersRequired)
   for (const { building, report } of generators) {
     if (!isGenerator(building.kind)) continue
@@ -300,7 +305,7 @@ function simulate(state: GameState, commit: boolean): { snapshot: MagicSnapshot;
     }
     const center = lotCenter(building)
     const index = Math.round(center.y) * map.width + Math.round(center.x)
-    addEffect(effects, index, amount(report.received, 'FIRE') * .0008 - amount(report.received, 'WOOD') * .0011)
+    if (!recipe.production) addEffect(effects, index, amount(report.received, 'FIRE') * .0008 - amount(report.received, 'WOOD') * .0011)
   }
 
   for (const tower of towers) {

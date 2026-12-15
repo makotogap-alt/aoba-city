@@ -9,6 +9,9 @@ import { ensureMagic } from './ManaResources'
 import { availableParcels, DEFAULT_MAP_SIZE, generateMap, inPlayable, tileAt, unlockDiorama, type MapSize } from './MapSystem'
 import { migrate } from './PopulationSystem'
 import { advancePollution } from './PollutionSystem'
+import { PRODUCTION_MODES, productionRecipe, recipesFor, type ProductionMode, type RecipeId } from './IndustryConfig'
+import { ensureIndustry } from './IndustryState'
+import { advanceIndustry } from './IndustrySystem'
 import { buildRoad, previewRoad, removeRoad, seedRoads } from './RoadSystem'
 import { startsNewMonth } from './TimeSystem'
 import { editUtilityLine } from './UtilityLineSystem'
@@ -41,6 +44,7 @@ function createState(seed: number, layout: MapLayout, size: MapSize): GameState 
     incidents: emptyIncidentState(),
   }
   ensureMagic(state)
+  ensureIndustry(state)
   state.metrics = calculateMetrics(state)
   return state
 }
@@ -62,6 +66,7 @@ export class GameSystem {
       this.state.day++
       if (this.state.buildings.some((building) => building.readyAt === this.state.day)) this.state.revision++
       const effects = advanceMagic(this.state)
+      advanceIndustry(this.state, magicSnapshot(this.state), effects)
       migrate(this.state, this.congestion)
       maintainBuildings(this.state, magicSnapshot(this.state).buildings)
       advancePollution(this.state, effects)
@@ -194,11 +199,26 @@ export class GameSystem {
     return { ok: true, message: '魔力供給の優先順位を変更しました。' }
   }
 
+  configureProduction(id: number, mode: ProductionMode, recipe?: RecipeId, all = false): ActionResult {
+    const building = this.state.buildings.find(item => item.id === id)
+    if (!building || !productionRecipe(building) || !Object.hasOwn(PRODUCTION_MODES, mode) || recipe && !recipesFor(building.kind).includes(recipe)) {
+      return { ok: false, message: '生産モードとレシピを確認してください。' }
+    }
+    for (const item of all ? this.state.buildings.filter(candidate => candidate.kind === building.kind && !candidate.scenic) : [building]) {
+      item.productionMode = mode
+    }
+    if (recipe) building.recipe = recipe
+    this.state.revision++
+    this.refreshMetrics()
+    return { ok: true, message: all ? '同種施設の生産モードを更新しました。' : '生産設定を更新しました。' }
+  }
+
   replaceState(state: GameState): void {
     this.state = state
     state.incidents ??= emptyIncidentState()
     unlockDiorama(state.map)
     ensureMagic(state)
+    ensureIndustry(state)
     invalidateUtilityTopology(state.map)
     this.state.revision++
     this.state.terrainRevision++

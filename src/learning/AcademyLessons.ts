@@ -8,20 +8,23 @@ import { roadNeighbors } from '../sim/RoadSystem'
 import { createIncidentCoverageReader } from '../sim/IncidentRouting'
 import { calendarDate } from '../sim/TimeSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
+import type { ResourceId } from '../sim/IndustryConfig'
+import { industryLessons } from './IndustryLessons'
 import type { Bounds, FacilityKind, GameState, Overlay, Point, RoadKind, Tool, TutorialHint, UtilityKind, ZoneKind } from '../sim/types'
 import type { AcademyScenario } from './AcademyCity'
 import { ACADEMY_DAY, academyPlots, academySites as site, row } from './AcademyCity'
 
-export const ACADEMY_CONTENT_VERSION = 1
-export const studyFeatures = ['camera', 'roads', 'zones', 'economy', 'scenery', 'essence', 'magic', 'storage', 'priorities', 'fusions', 'pollution', 'utilities', 'civic'] as const
+export const ACADEMY_CONTENT_VERSION = 2
+export const studyFeatures = ['camera', 'roads', 'zones', 'economy', 'scenery', 'essence', 'magic', 'storage', 'priorities', 'fusions', 'pollution', 'utilities', 'civic', 'production'] as const
 export type StudyFeature = typeof studyFeatures[number] | 'research' | 'logistics'
 export type StudyObservation = {
   actions: readonly string[]; side: string | null; overlay: Overlay; selected: Point | null; light: string;
 }
-export interface LessonContext { state: GameState; view: StudyObservation; magic: MagicSnapshot }
+export interface LessonContext { state: GameState; view: StudyObservation; magic: MagicSnapshot; evidence?: Record<string, number> }
 export interface LessonGuide {
   target?: TutorialHint; tool?: Tool; road?: RoadKind; facility?: FacilityKind;
-  zone?: ZoneKind; utility?: UtilityKind; remove?: boolean; overlay?: Overlay; side?: 'city' | 'finances' | 'magic' | 'civic';
+  zone?: ZoneKind; utility?: UtilityKind; remove?: boolean; overlay?: Overlay; side?: 'city' | 'finances' | 'magic' | 'civic' | 'resources';
+  resource?: ResourceId;
 }
 export interface LessonCheck {
   label: string; test: (context: LessonContext) => boolean; remember?: boolean;
@@ -29,11 +32,13 @@ export interface LessonCheck {
 }
 export type LessonStep = { title: string; text: string } & (
   | { kind: 'reading' }
-  | { kind: 'action'; checks: readonly LessonCheck[]; hints: readonly string[]; guide?: LessonGuide; advanceDays?: number }
+  | { kind: 'action'; checks: readonly LessonCheck[]; hints: readonly string[]; guide?: LessonGuide; advanceDays?: number;
+      capture?: (context: LessonContext) => Record<string, number> }
 )
 export interface Lesson {
   id: string; chapter: number; title: string; description: string; scenario: AcademyScenario; station: Point;
   requires: readonly StudyFeature[]; version: number; steps: readonly LessonStep[];
+  book?: string;
   prerequisites?: readonly string[]; onComplete?: (context: LessonContext) => void; onReset?: (state: GameState) => void;
 }
 
@@ -292,6 +297,7 @@ export const academyLessons: readonly Lesson[] = [
     action('対応範囲を読み取る', '都市ダッシュボードの「医療と治安」で対応枠を読みます。道路の向きや行き止まりも対応できる範囲を変えます。',
       panel('医療と治安を表示', 'civic'), ['「操作を開く」から、診療所と詰所の対応枠を見比べます。'], { tool: 'select', side: 'civic' }),
   ] },
+  ...industryLessons,
 ]
 
 export function lessonById(id: string, features: readonly StudyFeature[] = studyFeatures) {

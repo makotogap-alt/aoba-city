@@ -5,12 +5,18 @@ import { DENSITIES, FACILITIES, INCIDENT_CONFIG, ROADS, UTILITY_LINES, ZONES } f
 import type { Density, FacilityKind, RoadKind, ZoneKind } from '../sim/types'
 import { isGenerator, MAGIC_ATTRIBUTES, MAGIC_GENERATORS, MANA_STORAGE_CAPACITY } from '../sim/MagicConfig'
 import { ZONE_PALETTE } from '../visual/CityPalette'
-import { currency, toolList, zoneKinds } from './catalog'
+import { CONSTRUCTION_STOCK, RESOURCES, industryFacilities, isResource, productionRecipe, PRODUCTION_RECIPES } from '../sim/IndustryConfig'
+import { currency, number, toolList, zoneKinds } from './catalog'
 import type { CityController } from './useCity'
 
 const roadKinds: RoadKind[] = ['street', 'cobble', 'avenue', 'arcane', 'bridge', 'elevated', 'tunnel']
 const densityKeys = Object.keys(DENSITIES) as Density[]
 const civicFacilities: FacilityKind[] = ['park', 'school', 'hospital', 'police', 'fire', 'waste']
+const industryGroups: { label: string; keys: FacilityKind[] }[] = [
+  { label: '採取・農業', keys: ['loggingCamp', 'quarry', 'ironMine', 'crystalMine', 'farm', 'magicFarm'] },
+  { label: '加工', keys: industryFacilities.slice(4).filter(kind => kind !== 'warehouse') },
+  { label: '保管', keys: ['warehouse'] },
+]
 
 function RoadSettings({ city }: { city: CityController }) {
   return <>
@@ -55,6 +61,8 @@ function FacilitySettings({ city }: { city: CityController }) {
   const active = city.selectedFacility
   const spec = FACILITIES[active]
   const generator = isGenerator(active) ? MAGIC_GENERATORS[active] : undefined
+  const recipe = productionRecipe({ kind: active })
+  const production = recipe ? PRODUCTION_RECIPES[recipe] : undefined
   const incidentService = active === 'hospital' || active === 'police' ? INCIDENT_CONFIG.local[active] : undefined
   const networked = city.modern && (active === 'power' || active === 'water' || active === 'sewage')
   return <>
@@ -62,7 +70,8 @@ function FacilitySettings({ city }: { city: CityController }) {
       <div><dt>建設費</dt><dd>{currency(spec.cost)}</dd></div>
       <div><dt>月間維持費</dt><dd>{currency(spec.upkeep)}</dd></div>
       {!networked && spec.range > 0 && <div><dt>{generator ? '採取半径' : '範囲'}</dt><dd>{spec.range} マス{incidentService && '（道路沿い）'}</dd></div>}
-      {spec.capacity > 0 && <div><dt>{generator ? '基礎生成／日' : incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>}
+      {spec.capacity > 0 && !production && <div><dt>{generator ? '基礎生成／日' : incidentService ? '同時対応枠' : '供給能力'}</dt><dd>{incidentService ? `${incidentService.capacity} ${active === 'hospital' ? '人' : '件'}` : spec.capacity}</dd></div>}
+      {production && <div><dt>必要労働者</dt><dd>{production.workers} 人</dd></div>}
       {generator && <div><dt>必要労働者</dt><dd>{generator.workers} 人</dd></div>}
       {active === 'manaStorage' && <div><dt>貯蔵容量</dt><dd>各属性 {MANA_STORAGE_CAPACITY}</dd></div>}
     </dl>
@@ -156,6 +165,10 @@ function BuildChoice({ city }: { city: CityController }) {
       return <select className="build-choice" aria-label="公共施設の種類" value={city.facility} onChange={event => city.setFacility(event.target.value as FacilityKind)}>
         {civicFacilities.map(kind => <option value={kind} key={kind}>{FACILITIES[kind].label}</option>)}
       </select>
+    case 'industry':
+      return <select className="build-choice" aria-label="産業施設の種類" value={city.industryFacility} onChange={event => { city.clearGesture(); city.setIndustryFacility(event.target.value as FacilityKind) }}>
+        {industryGroups.map(group => <optgroup key={group.label} label={group.label}>{group.keys.map(kind => <option key={kind} value={kind}>{FACILITIES[kind].label}</option>)}</optgroup>)}
+      </select>
   }
   return null
 }
@@ -176,6 +189,7 @@ function buildInstruction(city: CityController) {
       return 'クリック、またはドラッグで撤去'
     case 'power':
     case 'water':
+    case 'industry':
     case 'facility': {
       if (city.modern && city.selectedFacility === 'water') return '水辺と道路に面した陸地に配置'
       const { width, height } = FACILITIES[city.selectedFacility]
@@ -190,8 +204,10 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
   const [expanded, setExpanded] = useState(city.tool === 'terrain')
   const detailsId = useId()
   const invalid = city.estimate?.valid === false && !city.moveMode
-  const instruction = invalid ? 'この場所には配置できません' : buildInstruction(city)
-  const facilityTool = !city.utility && (city.tool === 'power' || city.tool === 'water' || city.tool === 'facility')
+  const instruction = invalid ? city.estimate?.detail ?? 'この場所には配置できません' : buildInstruction(city)
+  const facilityTool = !city.utility && (city.tool === 'power' || city.tool === 'water' || city.tool === 'facility' || city.tool === 'industry')
+  const recipe = city.tool === 'industry' ? productionRecipe({ kind: city.selectedFacility }) : undefined
+  const required = recipe ? CONSTRUCTION_STOCK[PRODUCTION_RECIPES[recipe].facility] : undefined
   const estimate = city.estimate?.valid ? city.estimate.cost : undefined
   let cost = ''
   if (!city.moveMode) {
@@ -215,7 +231,15 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
       <button className="close-small" type="button" title="建設ツールを終了" aria-label="建設ツールを終了" onClick={() => city.chooseTool('select')}><X size={17} /></button>
     </header>
     {(instruction || cost) && <div className={`build-status${invalid ? ' invalid' : ''}`}>
-      <span>{instruction}{city.estimate?.manaQuality !== undefined && ` · 周辺魔素 ${Math.round(city.estimate.manaQuality)}%`}</span>{cost && <output className="cost-chip" aria-label="建設費" aria-live="off">{cost}</output>}
+      <span>{instruction}{city.estimate?.manaQuality !== undefined && ` · 周辺魔素 ${Math.round(city.estimate.manaQuality)}%`}{city.estimate?.resourceQuality !== undefined && ` · 資源濃度 ${Math.round(city.estimate.resourceQuality)}%`}</span>{cost && <output className="cost-chip" aria-label="建設費" aria-live="off">{cost}</output>}
+    </div>}
+    {required && <div className="build-materials" aria-label="建設に必要な資材">
+      {Object.entries(required).flatMap(([key, amount]) => {
+        if (!isResource(key)) return []
+        const current = city.estimate?.materials?.find(item => item.kind === key)
+        return <span key={key} className={current && current.available < amount ? 'short' : undefined}>{RESOURCES[key].label} {amount}
+          {current ? `／沿道の在庫 ${number(current.available)}` : ' 必要'}</span>
+      })}
     </div>}
     {city.tool !== 'bulldoze' && <div className="build-details" id={detailsId} hidden={!expanded}>
       {city.tool === 'road' && <RoadSettings city={city} />}
@@ -223,6 +247,7 @@ function ToolDock({ city, title }: { city: CityController; title: string }) {
       {city.utility && <LineSettings city={city} />}
       {facilityTool && <FacilitySettings city={city} />}
       {city.tool === 'power' && <button className="side-footer wide" onClick={() => city.setSide('magic')}><Gem size={15} />魔導管理を開く</button>}
+      {city.tool === 'industry' && <button className="side-footer wide" onClick={() => city.setSide('resources')}>資源管理を開く</button>}
       {city.tool === 'terrain' && <LandPanel city={city} />}
       {city.tool === 'transit' && <div className="transit-rows">
         {['バス', '鉄道', '地下鉄'].map(label => <div key={label}><ChevronRight size={14} />{label}<span>未実装</span></div>)}

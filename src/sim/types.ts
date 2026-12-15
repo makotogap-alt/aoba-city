@@ -1,4 +1,6 @@
 import type { MagicAmounts, MagicFacilityKind, MagicOverlay, MagicState } from './MagicConfig'
+import type { IndustryFacility, IndustryOverlay, ProductionMode, Quantities, RecipeId } from './IndustryConfig'
+import type { MaterialLine, IndustryState } from './IndustryState'
 
 export interface Point { x: number; y: number }
 export type Terrain = 'grass' | 'forest' | 'sand' | 'water'
@@ -6,14 +8,14 @@ export type ZoneKind = 'residential' | 'commercial' | 'industrial'
 export type Density = 'auto' | 'low' | 'medium' | 'high'
 export type RoadKind = 'street' | 'cobble' | 'avenue' | 'arcane' | 'bridge' | 'elevated' | 'tunnel'
 export type UtilityKind = 'powerLine' | 'waterPipe'
-export type FacilityKind = 'power' | 'water' | 'sewage' | 'waste' | 'school' | 'hospital' | 'police' | 'fire' | 'park' | 'farm' | MagicFacilityKind
+export type FacilityKind = 'power' | 'water' | 'sewage' | 'waste' | 'school' | 'hospital' | 'police' | 'fire' | 'park' | 'farm' | MagicFacilityKind | IndustryFacility
 export type ScenicKind = 'harbor' | 'hall' | 'boathouse' | 'cottage' | 'greenhouse' | 'plaza' | 'lighthouse'
 export type BuildingKind = ZoneKind | FacilityKind | ScenicKind
-export type Overlay = 'none' | 'traffic' | 'power' | 'water' | 'pollution' | 'value' | 'happiness' | 'density' | 'services' | 'health' | 'crime' | MagicOverlay
+export type Overlay = 'none' | 'traffic' | 'power' | 'water' | 'pollution' | 'value' | 'happiness' | 'density' | 'services' | 'health' | 'crime' | MagicOverlay | IndustryOverlay
 export type Direction = 'both' | 'forward' | 'reverse'
 export type Signal = 'auto' | 'on' | 'off'
 export type Speed = 0 | 1 | 2 | 4
-export type Tool = 'select' | 'road' | 'zone' | 'power' | 'water' | 'facility' | 'transit' | 'terrain' | 'bulldoze'
+export type Tool = 'select' | 'road' | 'zone' | 'power' | 'water' | 'facility' | 'industry' | 'transit' | 'terrain' | 'bulldoze'
 export interface Bounds { x: number; y: number; width: number; height: number }
 export interface Tile {
   terrain: Terrain
@@ -58,6 +60,9 @@ export interface Building {
   entrance?: Point
   scenic?: boolean
   manaStock?: MagicAmounts
+  productionMode?: ProductionMode
+  recipe?: RecipeId
+  reservedMaterials?: Quantities
 }
 export type MapLayout = 'coastal' | 'diorama'
 
@@ -146,8 +151,9 @@ export interface GameState {
   terrainRevision: number
   incidents?: IncidentState
   magic?: MagicState
+  industry?: IndustryState
 }
-export interface ActionResult { ok: boolean; message: string; cost?: number }
+export interface ActionResult { ok: boolean; message: string; cost?: number; materials?: MaterialLine[] }
 export interface RoadOptions { kind: RoadKind; speed?: number; direction?: Direction; signal?: Signal }
 export interface RenderPreview {
   points: Point[]; valid: boolean; tool: Tool; zone?: ZoneKind; facility?: FacilityKind; utility?: UtilityKind; origin?: Point

@@ -63,6 +63,8 @@ export function advancePollution(state: GameState, magic?: MagicEffects) {
   const sanitation = Math.min(1, Math.max(0, (state.metrics.population - 18) / 44))
   for (const building of state.buildings) {
     if (building.scenic || !building.entrance || !isReady(building, state.day)) continue
+    const industry = state.industry?.reports[building.id]
+    if (industry?.day === state.day && industry.pollution > 0) emit(map, building, 3, industry.pollution, industry.pollution * .38)
     if (building.kind === 'industrial' && building.occupants) {
       const { radius, soil, runoff } = POLLUTION_CONFIG.industrial
       const activity = Math.min(1.4, .28 + building.occupants / 15)

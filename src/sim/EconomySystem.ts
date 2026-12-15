@@ -43,7 +43,7 @@ export function calculateMetrics(state: GameState, congestion = 0): Metrics {
 
   const people = population.population
   const workforce = people * GAME_CONFIG.workforceRatio
-  const workersNeeded = (readyCapacity.commercial + readyCapacity.industrial) - workforce
+  const workersNeeded = population.jobs - workforce
   const spareHousing = Math.max(0, readyCapacity.residential - people)
   const vitality = Math.max(0, 1 - congestion * 0.25 - Math.max(0, 65 - population.happiness) / 100)
   const demand = (kind: ZoneKind, initial: number, market: number, coverage: number, stock: number) => {

@@ -45,6 +45,7 @@ function prepare(city: CityController, guide: LessonGuide) {
     if (guide.tool === 'power' && ['manaFire', 'manaWater', 'manaWood', 'manaTower', 'manaStorage', 'magicFarm', 'farm'].includes(guide.facility)) {
       city.choosePowerItem(guide.facility as Parameters<CityController['choosePowerItem']>[0])
     } else if (guide.tool === 'water' && (guide.facility === 'water' || guide.facility === 'sewage')) city.chooseWaterItem(guide.facility)
+    else if (guide.tool === 'industry') city.setIndustryFacility(guide.facility)
     else city.setFacility(guide.facility)
   }
   if (guide.utility) {
@@ -54,9 +55,10 @@ function prepare(city: CityController, guide: LessonGuide) {
   }
   if (guide.overlay) city.setOverlay(guide.overlay)
   if (guide.side) city.setSide(guide.side)
+  if (guide.resource) city.openResource(guide.resource)
 }
 
-export function AcademyPanel({ city, course, exit, openBook }: { city: CityController; course: AcademyController; exit: () => void; openBook: () => void }) {
+export function AcademyPanel({ city, course, exit, openBook }: { city: CityController; course: AcademyController; exit: () => void; openBook: (id?: string) => void }) {
   const [collapsed, setCollapsed] = useState(false)
   const [confirm, setConfirm] = useState<'reset' | 'skip' | null>(null)
   const panel = useRef<HTMLElement>(null)
@@ -164,7 +166,7 @@ export function AcademyPanel({ city, course, exit, openBook }: { city: CityContr
         <button onClick={() => city.setSpeed(city.speed ? 0 : 1)}>{city.speed ? <Pause size={14} /> : <Play size={14} />}{city.speed ? '実習を一時停止' : '時間を再開'}</button>
         <button onClick={() => attempt.status === 'active' ? setConfirm('reset') : course.reset()}><RotateCcw size={14} />{attempt.status === 'active' ? '課題リセット' : '再挑戦'}</button>
         {attempt.status === 'active' && <button onClick={() => setConfirm('skip')}>課題スキップ</button>}
-        <button onClick={openBook}><BookOpen size={14} />百科事典</button>
+        <button onClick={() => openBook(lesson.book)}><BookOpen size={14} />百科事典</button>
         <button onClick={exit}>学園を終了</button>
       </footer>
     </>}

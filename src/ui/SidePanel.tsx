@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Activity, BookOpen, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, Gem, GraduationCap, HeartPulse, Home, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
+import { Activity, BookOpen, Box, CarFront, ChartNoAxesColumnIncreasing, CircleHelp, Download, Droplet, FolderOpen, Gem, GraduationCap, HeartPulse, Home, Landmark, MapPin, RotateCcw, Save, Settings, Upload, Users, Wallet, X, Zap } from 'lucide-react'
 import { bookIdForBuilding } from '../learning/Compendium'
 import { buildingLabel, DENSITIES, FACILITIES, GAME_CONFIG, isFacilityKind, isZoneKind, ROADS, ZONES } from '../sim/config'
 import { DEFAULT_MAP_SIZE, MAP_SIZES, watersideTiles, type MapSize } from '../sim/MapSystem'
@@ -12,6 +12,8 @@ import { FacilityBadge } from './FacilityBadge'
 import { MagicInspection, MagicPanel, ManaGround } from './MagicPanel'
 import { isGenerator } from '../sim/MagicConfig'
 import { CivicPanel, civicBuildingFacts, openCivicPanel } from './CivicPanel'
+import { isIndustryOverlay, productionRecipe } from '../sim/IndustryConfig'
+import { IndustryPanel, ProductionInspection, ResourceGround } from './IndustryPanel'
 import type { CityController } from './useCity'
 
 function Facts({ facts }: { facts: [string, string | number][] }) {
@@ -24,6 +26,7 @@ const percent = (value: number) => `${number(value * 100)}%`
 
 function buildingServices(state: GameState, building: Building): [string, string | number][] {
   if (state.map.layout !== 'diorama' || building.scenic) return []
+  if (productionRecipe(building) || building.kind === 'warehouse') return []
   if (isGenerator(building.kind) || building.kind === 'manaTower' || building.kind === 'manaStorage' || building.kind === 'farm' || building.kind === 'magicFarm') return []
   const network = utilityNetwork(state)
   const { power, water, sewage, garbage, waterContamination } = network.at(building)
@@ -60,7 +63,7 @@ function groundFacts(state: GameState, point: Point, tile: Tile): [string, strin
   return rows
 }
 
-function Inspect({ city }: { city: CityController }) {
+function Inspect({ city, onBook }: { city: CityController; onBook?: (id: string) => void }) {
   const point = city.selected
   const { map, buildings, day } = city.state
   if (!point) return <p className="panel-copy">地図上の道路や建物をクリックしてください。</p>
@@ -100,7 +103,10 @@ function Inspect({ city }: { city: CityController }) {
         ...buildingServices(city.state, building), ...ground,
         ...civicBuildingFacts(city, building),
       ]} />
-      <MagicInspection state={city.state} building={building} />
+      {productionRecipe(building) || building.kind === 'warehouse'
+        ? <ProductionInspection city={city} building={building} onBook={onBook} />
+        : <MagicInspection state={city.state} building={building} />}
+      <ResourceGround key={point.x + ':' + point.y} state={city.state} point={point} overlay={city.overlay} onBook={onBook} />
       <ManaGround state={city.state} point={point} />
     </>
   }
@@ -116,6 +122,7 @@ function Inspect({ city }: { city: CityController }) {
         ...ground,
       ]} />
       <button className="solid wide" onClick={() => { city.chooseTool('road'); city.setRoadMode('upgrade'); city.setRoadKind(road.kind); city.setRoadSpeed(road.speed); city.setDirection(road.direction); city.setSignal(road.signal) }}>道路を更新</button>
+      <ResourceGround key={point.x + ':' + point.y} state={city.state} point={point} overlay={city.overlay} onBook={onBook} />
       <ManaGround state={city.state} point={point} />
     </>
   }
@@ -124,7 +131,7 @@ function Inspect({ city }: { city: CityController }) {
     ['地形', terrain], ['座標', `${point.x}, ${point.y}`], ['区域', tile.zone ? ZONES[tile.zone].label : '未指定'],
     ...(tile.zone ? [['指定密度', DENSITIES[tile.density ?? 'auto']] as [string, string]] : []),
     ...ground,
-  ]} /><ManaGround state={city.state} point={point} /></>
+  ]} /><ResourceGround key={point.x + ':' + point.y} state={city.state} point={point} overlay={city.overlay} onBook={onBook} /><ManaGround state={city.state} point={point} /></>
 }
 
 function CityOverview({ city }: { city: CityController }) {
@@ -288,6 +295,7 @@ const headings = {
   population: { label: '人口と暮らし', icon: Users, body: Population },
   civic: { label: '医療と治安', icon: HeartPulse, body: CivicPanel },
   magic: { label: '魔導管理', icon: Gem, body: MagicPanel },
+  resources: { label: '資源管理', icon: Box, body: IndustryPanel },
   settings: { label: '設定・セーブ', icon: Settings, body: SettingsPanel },
   help: { label: '操作ガイド', icon: CircleHelp, body: Help },
 }
@@ -301,18 +309,19 @@ export function SidePanel({ city, onTutorial, onBook, onAcademy, onTitle, onLeav
   const tile = city.side === 'inspect' && city.selected ? city.state.map.tiles[city.selected.y * city.state.map.width + city.selected.x] : undefined
   const building = tile?.building ? city.state.buildings.find(item => item.id === tile.building) : undefined
   const bookId = building ? bookIdForBuilding(building.kind, building.density, building.variant)
-    : tile?.road ? `road-${tile.road.kind}` : tile?.powerLine ? 'powerLine' : tile?.waterPipe ? 'waterPipe' : 'essence'
+    : tile?.road ? `road-${tile.road.kind}` : tile?.powerLine ? 'powerLine' : tile?.waterPipe ? 'waterPipe' : isIndustryOverlay(city.overlay) ? 'industry-basics' : 'essence'
   const settings = city.side === 'help' || city.side === 'settings'
-  return <aside className="window side-panel" aria-label={label}>
+  return <aside className={'window side-panel' + (city.side === 'resources' ? ' industry-panel' : '')} aria-label={label}>
     <header className="panel-header"><span className="heading-icon"><Icon size={18} /></span><h2>{label}</h2>
       <button className="close-small" aria-label="パネルを閉じる" onClick={() => city.setSide(null)}><X size={19} /></button>
     </header>
     <div className="side-content">{city.side === 'magic' && !city.isExample
       ? <MagicPanel city={city} onShortageHelp={() => onBook('shortages')} />
-      : <Body city={city} />}</div>
+      : <Body city={city} onBook={onBook} />}</div>
     {city.side === 'city' && <button className="side-footer" onClick={() => openCivicPanel(city, 'medical')}><HeartPulse size={15} />医療と治安</button>}
     {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('population')}><ChartNoAxesColumnIncreasing size={15} />人口と暮らし</button>}
     {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('magic')}><Gem size={15} />魔導管理を開く</button>}
+    {city.side === 'city' && <button className="side-footer" onClick={() => city.setSide('resources')}><Box size={15} />資源管理を開く</button>}
     {city.side === 'inspect' && tile && !city.isExample && <button className="side-footer" onClick={() => onBook(bookId)}><BookOpen size={15} />この地点を百科事典で調べる</button>}
     {city.side === 'help' && !city.isExample && !city.isAcademy && <button className="side-footer" onClick={onTutorial}><CircleHelp size={15} />はじめての街づくりガイド</button>}
     {settings && city.isExample && <button className="side-footer" onClick={onLeaveExample}><RotateCcw size={15} />見学を終了</button>}

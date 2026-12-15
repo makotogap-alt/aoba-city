@@ -1,8 +1,10 @@
 import { FACILITIES, ROADS, ZONES } from './config'
 import { mapTile, parcelById, unlockDiorama } from './MapSystem'
 import { emptyIncidentState } from './IncidentStatus'
-import { attributeKeys, defaultPriority, MAGIC_ATTRIBUTES, MANA_STORAGE_CAPACITY, type MagicState } from './MagicConfig'
+import { attributeKeys, defaultPriority, MAGIC_ATTRIBUTES, MAGIC_FUSIONS, MANA_STORAGE_CAPACITY, type MagicState } from './MagicConfig'
 import { ensureMagic, manaCapacity } from './ManaResources'
+import { PRODUCTION_MODES, PRODUCTION_RECIPES, RESOURCE_HISTORY_DAYS, RESOURCES, naturalResources, recipesFor } from './IndustryConfig'
+import { ensureIndustry, INDUSTRY_MAP_VERSION } from './IndustryState'
 import type { ActionResult, GameState, Tile } from './types'
 
 const VERSION = 3
@@ -28,6 +30,9 @@ const unit = (value: unknown): value is number => number(value) && value >= 0 &&
 const text = (value: unknown): value is string => typeof value === 'string' && value.length <= 128
 const member = (values: Set<string>, value: unknown): value is string => typeof value === 'string' && values.has(value)
 const ownKey = (keys: object, value: unknown): value is string => typeof value === 'string' && Object.hasOwn(keys, value)
+const nonnegative = (value: unknown): value is number => number(value) && value >= 0
+const amounts = (value: unknown, keys: object = RESOURCES) => object(value) &&
+  Object.entries(value).every(([kind, amount]) => ownKey(keys, kind) && nonnegative(amount))
 
 function coordinates(value: unknown, width: number, height: number): value is Fields & { x: number; y: number } {
   return object(value) && integer(value.x, 0, width - 1) && integer(value.y, 0, height - 1)
@@ -60,9 +65,55 @@ function validBuilding(building: unknown, width: number, height: number): buildi
     && (building.name === undefined || text(building.name))
     && (building.entrance === undefined || coordinates(building.entrance, width, height))
     && (building.scenic === undefined || typeof building.scenic === 'boolean')
+    && (building.productionMode === undefined || (ownKey(PRODUCTION_MODES, building.productionMode) && recipesFor(building.kind).length > 0))
+    && (building.recipe === undefined || (ownKey(PRODUCTION_RECIPES, building.recipe) && (recipesFor(building.kind) as readonly string[]).includes(building.recipe)))
+    && (building.reservedMaterials === undefined || amounts(building.reservedMaterials))
     && (building.manaStock === undefined || (building.kind === 'manaStorage' && object(building.manaStock)
       && Object.entries(building.manaStock).every(([kind, stock]) => ownKey(MAGIC_ATTRIBUTES, kind)
         && number(stock) && stock >= 0 && stock <= MANA_STORAGE_CAPACITY)))
+}
+
+const constraints = new Set(['stopped', 'construction', 'road', 'workers', 'condition', 'terrain', 'deposit', 'input', 'storage', 'magic'])
+function validIndustry(value: unknown, day: number, width: number, height: number) {
+  if (value === undefined) return true
+  if (!object(value) || value.mapVersion !== INDUSTRY_MAP_VERSION || !integer(value.day, 0, day) || !integer(value.stableDays, 0, day)) return false
+  const { deposits, stores, history, reports } = value
+  if (!object(deposits) || !object(stores) || !Object.hasOwn(stores, 'depot') || !object(reports)
+    || !Array.isArray(history) || history.length > RESOURCE_HISTORY_DAYS) return false
+  for (const [kind, field] of Object.entries(deposits)) {
+    if (!(naturalResources as readonly string[]).includes(kind) || !object(field)) return false
+    for (const [index, site] of Object.entries(field)) {
+      if (!integer(Number(index), 0, width * height - 1) || !object(site)
+        || !integer(site.day, 0, day) || !nonnegative(site.remaining)
+        || (site.initial !== undefined && (!nonnegative(site.initial) || site.remaining > site.initial))
+        || (site.quality !== undefined && !integer(site.quality, 0, 100))) return false
+    }
+  }
+  for (const [key, pile] of Object.entries(stores)) {
+    if ((key !== 'depot' && !/^b[1-9]\d*$/.test(key)) || !object(pile)
+      || !coordinates(pile.anchor, width, height) || !amounts(pile.stock)) return false
+  }
+  for (const [id, report] of Object.entries(reports)) {
+    if (!/^[1-9]\d*$/.test(id) || !object(report) || !ownKey(PRODUCTION_RECIPES, report.recipe)
+      || !ownKey(PRODUCTION_MODES, report.mode) || !integer(report.day, 0, day)) return false
+    if (!['workers', 'needed', 'potential', 'rate', 'pollution', 'bonus', 'fusion'].every(key => nonnegative(report[key]))) return false
+    if (!amounts(report.input) || !amounts(report.output) || !amounts(report.available)
+      || !amounts(report.demand, MAGIC_ATTRIBUTES) || !amounts(report.received, MAGIC_ATTRIBUTES)) return false
+    if (report.fusionRates !== undefined && (!object(report.fusionRates)
+      || !Object.entries(report.fusionRates).every(([kind, rate]) => ownKey(MAGIC_FUSIONS, kind) && unit(rate)))) return false
+    if (report.source !== undefined && (!object(report.source) ||
+      !['remaining', 'initial', 'recovery', 'quality', 'dailyLimit'].every(key => nonnegative((report.source as Fields)[key])))) return false
+    if (!Array.isArray(report.constraints) || !report.constraints.every(item => object(item) && member(constraints, item.kind)
+      && unit(item.ratio) && (item.resource === undefined || ownKey(RESOURCES, item.resource))
+      && (item.attribute === undefined || ownKey(MAGIC_ATTRIBUTES, item.attribute)))) return false
+  }
+  let previous = -1
+  for (const entry of history) {
+    if (!object(entry) || !integer(entry.day, previous + 1, day) || !amounts(entry.amount)
+      || !amounts(entry.made) || !amounts(entry.used) || !nonnegative(entry.meals) || !nonnegative(entry.foodDemand)) return false
+    previous = entry.day
+  }
+  return true
 }
 
 function validIncidents(value: unknown, day: number, width: number, height: number): boolean {
@@ -109,6 +160,7 @@ function validState(value: unknown): value is GameState {
   const { width, height, layout, playable, center, tiles, landmarks, startingConnection, purchasedParcels } = map
   if (layout !== undefined && layout !== 'coastal' && layout !== 'diorama') return false
   if (!validIncidents(value.incidents, value.day, width, height)) return false
+  if (!validIndustry(value.industry, value.day, width, height)) return false
   if (!coordinates(playable, width, height) || !integer(playable.width, 1, width - playable.x)
     || !integer(playable.height, 1, height - playable.y) || !object(center) || !number(center.x) || !number(center.y)) return false
   if (!Array.isArray(tiles) || tiles.length !== width * height || !tiles.every(validTile)) return false
@@ -247,6 +299,7 @@ export function deserializeGame(data: string): GameState | null {
     value.state.incidents ??= emptyIncidentState()
     value.state.expansionSavings ??= Math.max(0, value.state.history.reduce((sum, month) => sum + month.balance, 0))
     unlockDiorama(value.state.map)
+    ensureIndustry(value.state)
     return value.state
   } catch {
     return null

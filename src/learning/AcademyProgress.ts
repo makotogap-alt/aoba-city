@@ -7,6 +7,7 @@ export interface Attempt {
   lesson: string; version: number; step: number; checked: number[]; hint: number;
   status: 'active' | 'completed' | 'skipped';
   result?: string[];
+  evidence?: Record<string, number>;
 }
 export interface AcademyProgress {
   format: 1; content: number; completed: Record<string, number>; skipped: Record<string, number>;
@@ -38,7 +39,9 @@ export function decodeProgress(raw: string | null): AcademyProgress {
     const previous = active.version === lesson.version && active.status !== 'skipped' ? lesson.steps[active.step - 1] : undefined
     const result = previous?.kind === 'action' && Array.isArray(active.result)
       && active.result.length === previous.checks.length && active.result.every(item => typeof item === 'string') ? active.result : undefined
-    progress.active = { lesson: lesson.id, version: active.version, step: active.step, checked, hint: integer(active.hint) ? active.hint : 0, status: active.status, result }
+    const evidence = active.version === lesson.version && record(active.evidence) ? Object.fromEntries(Object.entries(active.evidence).filter(
+      ([, value]) => typeof value === 'number' && Number.isFinite(value))) as Record<string, number> : undefined
+    progress.active = { lesson: lesson.id, version: active.version, step: active.step, checked, hint: integer(active.hint) ? active.hint : 0, status: active.status, result, evidence }
     if (typeof value.snapshot === 'string' && value.snapshot.length <= 4_000_000) progress.snapshot = value.snapshot
     return progress
   } catch { return blankProgress() }
@@ -70,7 +73,7 @@ export function beginAttempt(lesson: Lesson, progress: AcademyProgress): Attempt
 export function checkAnswers(lesson: Lesson, attempt: Attempt, context: LessonContext): boolean[] {
   const step = lesson.steps[attempt.step]
   return step?.kind === 'action' ? step.checks.map(({ test, remember }, index) =>
-    Boolean(remember && attempt.checked.includes(index)) || test(context)) : []
+    Boolean(remember && attempt.checked.includes(index)) || test({ ...context, evidence: attempt.evidence })) : []
 }
 
 export function progressStep(progress: AcademyProgress, context: LessonContext, acknowledge = false): AcademyProgress {
@@ -92,7 +95,9 @@ export function progressStep(progress: AcademyProgress, context: LessonContext, 
   }
   const next: Attempt = { ...attempt, step: attempt.step + 1, hint: 0, checked: [] }
   if (step.kind === 'action') {
-    next.result = step.checks.map(({ label, outcome }) => typeof outcome === 'function' ? outcome(context) : outcome ?? label)
+    const observed = { ...context, evidence: attempt.evidence }
+    next.result = step.checks.map(({ label, outcome }) => typeof outcome === 'function' ? outcome(observed) : outcome ?? label)
+    if (step.capture) next.evidence = { ...attempt.evidence, ...step.capture(observed) }
   }
   if (next.step < lesson.steps.length) return { ...progress, active: next }
   lesson.onComplete?.(context)

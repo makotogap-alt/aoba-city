@@ -1,11 +1,12 @@
 import {
   Activity, Binoculars, Building2, BusFront, CarFront, ChartNoAxesColumnIncreasing, CircleHelp,
   Construction, Droplets, Flame, Footprints, Gem, Layers3, Map as MapIcon,
-  HeartPulse, MapPin, Mountain, MousePointer2, Route, Shield, Smile, Sprout, Wind, Zap,
+  HeartPulse, MapPin, Mountain, MousePointer2, Pickaxe, Route, Shield, Smile, Sprout, Wind, Zap,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Overlay, Tool } from '../sim/types'
 import { activeAttributes, MAGIC_ATTRIBUTES } from '../sim/MagicConfig'
+import { RESOURCE_LAYERS, type IndustryOverlay } from '../sim/IndustryConfig'
 
 export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string }[] = [
   { id: 'select', title: '選択', icon: MousePointer2, key: 'Q' },
@@ -14,6 +15,7 @@ export const toolList: { id: Tool; title: string; icon: LucideIcon; key: string 
   { id: 'power', title: '魔力', icon: Zap, key: '3' },
   { id: 'water', title: '水道', icon: Droplets, key: '4' },
   { id: 'facility', title: '公共施設', icon: Building2, key: '5' },
+  { id: 'industry', title: '産業', icon: Pickaxe, key: '9' },
   { id: 'transit', title: '公共交通', icon: BusFront, key: '6' },
   { id: 'terrain', title: '土地購入', icon: Mountain, key: '7' },
   { id: 'bulldoze', title: '撤去', icon: Construction, key: '8' },
@@ -38,6 +40,10 @@ export const overlays: { id: Overlay; title: string; icon: LucideIcon; caption?:
   { id: 'manaRange', title: '魔導塔の供給範囲', icon: Gem, caption: '範囲は半径8マス。点線は準備中' },
   ...activeAttributes.map(kind => ({ id: `manaSupply-${kind}` as const, title: `${MAGIC_ATTRIBUTES[kind].label}魔力の供給`, icon: elementIcons[kind] ?? Gem, caption: '橙の点線は不足している施設' })),
   { id: 'manaShortage', title: '魔力不足の施設', icon: Wind, caption: '橙の枠を選ぶと不足の理由を表示' },
+  ...Object.entries(RESOURCE_LAYERS).map(([id, title]) => ({ id: id as IndustryOverlay, title, icon: Pickaxe,
+    caption: id === 'resource-crystals' ? '赤は火、水色は水、緑は木の晶石' : id === 'industry-operation' ? '緑は生産能力を発揮、赤は停止'
+      : id === 'resource-remaining' ? '赤に近づくほど資源が枯渇'
+      : id.startsWith('industry-') || id === 'resource-exhausted' ? '色が付いた地点を選んで詳細を確認' : '色が濃いほど量や適性が高い' })),
 ]
 export const panelIcons = { stats: Activity, help: CircleHelp, inspect: Binoculars, walk: Footprints }
 export const number = (value: number) => Math.round(value).toLocaleString('ja-JP')

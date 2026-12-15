@@ -60,6 +60,7 @@ export function TopBar({ city }: { city: CityController }) {
           ))}
         </section>
         <button className="window square-button menu-button magic-shortcut" onClick={() => city.toggleSide('magic')} title="魔導管理" aria-label="魔導管理"><Gem size={20} /></button>
+        <button className="window square-button menu-button resource-shortcut" onClick={() => city.toggleSide('resources')} title="資源管理" aria-label="資源管理"><Box size={19} /></button>
         <button className="window square-button menu-button" onClick={() => city.toggleSide('settings')} title="設定・セーブ" aria-label="設定・セーブ"><Menu size={21} /></button>
       </div>
     </header>

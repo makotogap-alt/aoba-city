@@ -1,5 +1,6 @@
 import { DAYS_PER_MONTH } from './TimeSystem'
 import { MAGIC_GENERATORS, MANA_TOWER_RANGE } from './MagicConfig'
+import { INDUSTRY_FACILITIES } from './IndustryConfig'
 import type { Building, BuildingKind, Density, FacilityKind, IncidentFacilityKind, IncidentKind, RoadKind, ScenicKind, UtilityKind, ZoneKind } from './types'
 
 export const GAME_CONFIG = {
@@ -122,6 +123,7 @@ export interface FacilitySpec {
 }
 
 export const FACILITIES: Record<FacilityKind, FacilitySpec> = {
+  ...INDUSTRY_FACILITIES,
   power: { label: '基礎魔力炉', cost: 3_500, upkeep: 135, range: 28, capacity: 650, width: 2, height: 2 },
   water: { label: '取水の塔', cost: 2_700, upkeep: 105, range: 24, capacity: 540, width: 2, height: 2 },
   sewage: { label: '浄化庭園', cost: 2_400, upkeep: 90, range: 23, capacity: 500, width: 2, height: 2 },
@@ -136,7 +138,7 @@ export const FACILITIES: Record<FacilityKind, FacilitySpec> = {
   manaWood: { label: '森の祭壇', cost: 750, upkeep: 75, range: MAGIC_GENERATORS.manaWood.range, capacity: MAGIC_GENERATORS.manaWood.output, width: 3, height: 3 },
   manaTower: { label: '魔導塔', cost: 400, upkeep: 40, range: MANA_TOWER_RANGE, capacity: 0, width: 2, height: 2 },
   manaStorage: { label: '魔力貯蔵庫', cost: 600, upkeep: 30, range: 0, capacity: 0, width: 2, height: 2 },
-  farm: { label: '農場', cost: 450, upkeep: 18, range: 0, capacity: 18, width: 3, height: 3 },
+  farm: { label: '農場', cost: 300, upkeep: 30, range: 0, capacity: 18, width: 4, height: 4 },
   magicFarm: { label: '魔法農場', cost: 620, upkeep: 32, range: 0, capacity: 42, width: 3, height: 3 },
 }
 

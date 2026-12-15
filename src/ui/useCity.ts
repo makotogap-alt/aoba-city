@@ -9,6 +9,9 @@ import { DEFAULT_MAP_SIZE, type MapSize } from '../sim/MapSystem'
 import { occupiedPoints, planBuilding } from '../sim/BuildingSystem'
 import { isGenerator, MAGIC_GENERATORS, type MagicFacilityKind } from '../sim/MagicConfig'
 import { extractionSites } from '../sim/ManaResources'
+import { PRODUCTION_RECIPES, productionRecipe, type ResourceId } from '../sim/IndustryConfig'
+import { resourceSites } from '../sim/ResourceMap'
+import type { MaterialLine } from '../sim/IndustryState'
 import { RenderSystem } from '../render/RenderSystem'
 import type { LightMode } from '../render/RenderSystem'
 import type {
@@ -17,7 +20,7 @@ import type {
 } from '../sim/types'
 import { toolList } from './catalog'
 
-export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 'magic' | 'settings' | 'help'
+export type Side = 'inspect' | 'city' | 'finances' | 'population' | 'civic' | 'magic' | 'resources' | 'settings' | 'help'
 type ZoneMode = 'rectangle' | 'brush' | 'building'
 type RoadMode = 'build' | 'upgrade'
 type PowerItem = 'power' | 'powerLine' | 'farm' | MagicFacilityKind
@@ -88,11 +91,13 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
   const [direction, setDirection] = useState<Direction>('both')
   const [signal, setSignal] = useState<Signal>('auto')
   const [facility, setFacility] = useState<FacilityKind>('park')
+  const [industryFacility, setIndustryFacility] = useState<FacilityKind>('loggingCamp')
+  const [activeResource, setActiveResource] = useState<ResourceId>('timber')
   const [powerItem, setPowerChoice] = useState<PowerItem>('manaFire')
   const [waterItem, setWaterChoice] = useState<WaterItem>('water')
   const [removeLine, setRemoveLine] = useState(false)
   const [lineOrigin, setLineOrigin] = useState<Point | null>(null)
-  const [estimate, setEstimate] = useState<{ cost?: number; valid: boolean; manaQuality?: number } | null>(null)
+  const [estimate, setEstimate] = useState<{ cost?: number; valid: boolean; manaQuality?: number; resourceQuality?: number; materials?: MaterialLine[]; detail?: string } | null>(null)
   const [message, setMessage] = useState<Message | null>(null)
   const [zoom, setZoom] = useState(100)
   const [grabbing, setGrabbing] = useState(false)
@@ -148,6 +153,14 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
     setTool(next)
     setSelected(null)
     if (side === 'inspect') setSide(null)
+  }
+  function openResource(resource: ResourceId) {
+    setActiveResource(resource)
+    if (inAcademy.current && !learningActions.current.has('resource:' + resource)) {
+      learningActions.current.add('resource:' + resource)
+      refresh()
+    }
+    setSide('resources')
   }
   function choosePowerItem(item: PowerItem) {
     clearGesture()
@@ -453,7 +466,7 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
   const utility: UtilityKind | undefined = tool === 'power' && powerItem === 'powerLine' ? 'powerLine'
     : modern && tool === 'water' && waterItem === 'waterPipe' ? 'waterPipe' : undefined
   const selectedFacility: FacilityKind = tool === 'power' && powerItem !== 'powerLine' ? powerItem
-    : tool === 'water' ? waterItem === 'sewage' ? 'sewage' : 'water' : facility
+    : tool === 'water' ? waterItem === 'sewage' ? 'sewage' : 'water' : tool === 'industry' ? industryFacility : facility
   const plotPoints = (point: Point, drag: BuildDrag | null) => {
     if (tool === 'zone' && zoneMode === 'brush') {
       if (drag) return Array.from(drag.points.values())
@@ -485,7 +498,7 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
       const plan = current.zone(points, zoneKind, density, false)
       preview.current = { points, valid: plan.ok, tool, zone: zoneKind }
       setEstimate({ cost: plan.cost, valid: plan.ok })
-    } else if (tool === 'zone' || tool === 'power' || tool === 'water' || tool === 'facility') {
+    } else if (tool === 'zone' || tool === 'power' || tool === 'water' || tool === 'facility' || tool === 'industry') {
       const kind = tool === 'zone' ? zoneKind : selectedFacility
       const plan = planBuilding(current.state, point, kind, density)
       preview.current = {
@@ -498,7 +511,11 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
       const generator = isGenerator(kind) ? MAGIC_GENERATORS[kind] : undefined
       const sites = generator && plan.building ? extractionSites(current.state, plan.building, generator.attribute, generator.range) : undefined
       const manaQuality = sites?.length ? sites.reduce((sum, site) => sum + site.quality, 0) / sites.length : undefined
-      setEstimate({ cost: plan.cost, valid: plan.ok, manaQuality })
+      const recipe = productionRecipe({ kind })
+      const rule = recipe && PRODUCTION_RECIPES[recipe]
+      const deposits = rule && rule.source && plan.building ? resourceSites(current.state, plan.building, rule.source, rule.range ?? 0) : undefined
+      const resourceQuality = deposits ? deposits.reduce((sum, site) => sum + site.quality, 0) / Math.max(1, deposits.length) : undefined
+      setEstimate({ cost: plan.cost, valid: plan.ok, manaQuality, resourceQuality, materials: plan.materials, detail: plan.message })
     } else if (tool === 'bulldoze') {
       const points = plotPoints(point, drag)
       const plan = current.demolish(points, false)
@@ -619,7 +636,7 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
         }
         toast(result)
       }
-    } else if (tool === 'power' || tool === 'water' || tool === 'facility') {
+    } else if (tool === 'power' || tool === 'water' || tool === 'facility' || tool === 'industry') {
       toast(current.place(point, selectedFacility, density))
     } else if (tool === 'bulldoze') {
       const points = plotPoints(point, drag)
@@ -660,7 +677,7 @@ export function useCity(initialSpeed: Speed = 1, inputBlocked = false) {
     isExample, openExample, leaveExample, isAcademy, openAcademy, leaveAcademy, academySaver, learningActions, advanceAcademy,
     selected, inspectAt, overlay, setOverlay, zoneKind, setZoneKind, density, setDensity, zoneMode, setZoneMode, brush, setBrush,
     roadKind, setRoadKind, roadMode, setRoadMode, roadSpeed, setRoadSpeed, direction, setDirection, signal, setSignal,
-    facility, setFacility, selectedFacility, modern, powerItem, choosePowerItem, waterItem, chooseWaterItem,
+    facility, setFacility, industryFacility, setIndustryFacility, selectedFacility, activeResource, openResource, modern, powerItem, choosePowerItem, waterItem, chooseWaterItem,
     utility, removeLine, setRemoveLine, lineOrigin, estimate, message, zoom, grabbing,
     canBuild, moveMode, toggleMoveMode, light, setLight, roofCutaway, setRoofCutaway, scenic, toggleScenic,
     toast, save, load, exportSave, importSave, newCity, cameraCenter, zoomBy, resetCamera, showMapOverview, clearGesture,

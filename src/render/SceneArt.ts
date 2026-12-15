@@ -1,4 +1,5 @@
 import { createIncidentIndicatorReader, createTileIndicatorReader } from '../sim/EnvironmentSystem'
+import type { IndustryOverlay } from '../sim/IndustryConfig'
 import type { MagicOverlay } from '../sim/MagicConfig'
 import { availableParcels, inPlayable, ownedParcels } from '../sim/MapSystem'
 import { utilityNetwork } from '../sim/UtilitySystem'
@@ -267,7 +268,7 @@ export function drawPreview(ctx: CanvasRenderingContext2D, preview: RenderPrevie
   ctx.restore()
 }
 
-type CoverageMode = Exclude<Overlay, 'none' | 'traffic' | MagicOverlay>
+type CoverageMode = Exclude<Overlay, 'none' | 'traffic' | MagicOverlay | IndustryOverlay>
 const indicatorColors: Record<CoverageMode, { low: number[]; high: number[]; base: number; intensity: number }> = {
   power: { low: [172, 120, 110], high: [239, 201, 104], base: 0.075, intensity: 0.47 },
   water: { low: [151, 127, 113], high: [84, 170, 196], base: 0.068, intensity: 0.46 },

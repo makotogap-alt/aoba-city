@@ -5,6 +5,7 @@ import { createBuildingIncidentReader } from './IncidentStatus'
 import { magicSnapshot } from './MagicSystem'
 import { coveredFraction, createIncidentCoverageReader, serviceCoverage, servicesInOperation } from './PublicServiceSystem'
 import { utilityNetwork } from './UtilitySystem'
+import { industryLabor, workforceCount } from './Workforce'
 import type { Building, GameState } from './types'
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value))
@@ -19,6 +20,7 @@ export function migrate(state: GameState, congestion: number): void {
   const modern = state.map.layout === 'diorama'
   const utility = utilityNetwork(state)
   const magic = magicSnapshot(state)
+  const industry = industryLabor(state, magic.workersAssigned)
   const jobs = state.buildings.reduce((total, building) => {
     if ((building.kind === 'commercial' || building.kind === 'industrial') && open(building, state)) return total + building.capacity
     return total
@@ -26,10 +28,10 @@ export function migrate(state: GameState, congestion: number): void {
   const housing = state.buildings.reduce((total, building) => {
     return building.kind === 'residential' && open(building, state) ? total + building.capacity : total
   }, 0)
-  const opportunity = clamp((jobs + magic.workersRequired) / Math.max(8, housing * GAME_CONFIG.workforceRatio))
+  const opportunity = clamp((jobs + magic.workersRequired + industry.needed) / Math.max(8, housing * GAME_CONFIG.workforceRatio))
   const attraction = clamp(0.43 + opportunity * 0.51 + (state.metrics.happiness - 58) * 0.007
     - (state.taxes.residential - 10) * 0.026 - congestion * 0.18, 0.05, 1)
-  const workers = Math.max(0, state.metrics.employed + state.metrics.unemployed - magic.workersAssigned)
+  const workers = Math.max(0, workforceCount(state) - magic.workersAssigned - industry.assigned)
   const localWork = clamp(workers / Math.max(1, jobs), 0, 1)
   for (const building of state.buildings) {
     if (building.kind !== 'residential' && building.kind !== 'commercial' && building.kind !== 'industrial') continue
@@ -58,6 +60,17 @@ export function migrate(state: GameState, congestion: number): void {
     const movement = Math.ceil(Math.abs(difference) * 0.22)
     building.occupants += Math.sign(difference) * movement
   }
+  const workplaces = state.buildings.filter(building => (building.kind === 'commercial' || building.kind === 'industrial') && open(building, state))
+  const assigned = workplaces.reduce((sum, building) => sum + building.occupants, 0)
+  const remaining = Math.max(0, workforceCount(state) - magic.workersAssigned - industry.assigned)
+  if (assigned > remaining) {
+    let fractional = 0
+    for (const building of workplaces) {
+      fractional += building.occupants * remaining / assigned
+      building.occupants = Math.floor(fractional + 1e-9)
+      fractional -= building.occupants
+    }
+  }
 }
 
 export function populationMetrics(state: GameState, congestion: number) {
@@ -82,8 +95,9 @@ export function populationMetrics(state: GameState, congestion: number) {
   const workforce = Math.max(0, Math.floor(population * GAME_CONFIG.workforceRatio)
     - Math.round(sickResidents * GAME_CONFIG.workforceRatio * effects.illnessAbsenceRate))
   const magic = magicSnapshot(state)
-  jobs += magic.workersRequired
-  const employed = Math.min(workforce, filled + magic.workersAssigned)
+  const industry = industryLabor(state, magic.workersAssigned)
+  jobs += magic.workersRequired + industry.needed
+  const employed = Math.min(workforce, filled + magic.workersAssigned + industry.assigned)
   const unemployed = workforce - employed
   const services = servicesInOperation(state)
   const hospitalCoverage = createIncidentCoverageReader(state, 'hospital')
@@ -117,7 +131,8 @@ export function populationMetrics(state: GameState, congestion: number) {
     power += residents * utilities.power
     water += residents * utilities.water
   }
-  const foodBenefit = 4 * clamp(magic.food / Math.max(1, population))
+  const meals = state.industry?.history.at(-1)
+  const foodBenefit = meals ? 4 * clamp(meals.meals / Math.max(1, meals.foodDemand)) : 4 * clamp(magic.food / Math.max(1, population))
   const happiness = population ? comfort / population + foodBenefit - (unemployed / Math.max(1, workforce)) * 16
     - (state.taxes.residential - 10) * 1.1 - congestion * 15 : 72
   return {

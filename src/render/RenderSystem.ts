@@ -1,6 +1,8 @@
 import type { Bounds, Building, CityMap, Demolition, GameState, Overlay, Point, RenderPreview, Tool, TutorialHint, Vehicle } from '../sim/types'
 import { utilityNetwork } from '../sim/UtilitySystem'
 import { isMagicOverlay } from '../sim/MagicConfig'
+import { isIndustryOverlay, naturalResources, productionRecipe } from '../sim/IndustryConfig'
+import { resourceLayerColor } from '../sim/ResourceMap'
 import { createIncidentCoverageReader } from '../sim/IncidentRouting'
 import { tileAt } from '../sim/MapSystem'
 import { CHUNK_SIZE, GroundCache } from './ArcanaGround'
@@ -45,6 +47,11 @@ interface SceneItem {
   building?: Building
   vehicle?: Vehicle
   alpha?: number
+}
+
+function hasActivity(state: GameState, building?: Building) {
+  if (!building || !productionRecipe(building)) return true
+  return building.productionMode !== 'stopped' && (state.industry?.reports[building.id]?.rate ?? 0) > 0
 }
 
 const BASE_SCALE = TILE_WIDTH / 2
@@ -341,16 +348,49 @@ export class RenderSystem {
   }
 
   private stampHeat(state: GameState, overlay: Exclude<Overlay, 'none' | 'traffic'>, area: Bounds, congestion?: ReadonlyMap<number, number>) {
+    const resourceOverview = isIndustryOverlay(overlay) && overlay.startsWith('resource-') && overlay !== 'resource-exhausted'
+    const stride = resourceOverview ? Math.max(1, Math.ceil(Math.sqrt(area.width * area.height / 45_000))) : 1
+    const width = Math.ceil(area.width / stride), height = Math.ceil(area.height / stride)
     const key = [overlay, state.revision, state.day, area.x, area.y, area.width, area.height].join(':')
     if (this.heatStamp !== key) {
       this.heatStamp = key
-      this.heat.canvas.width = area.width
-      this.heat.canvas.height = area.height
+      this.heat.canvas.width = width
+      this.heat.canvas.height = height
       if (isMagicOverlay(overlay)) paintEssence(this.heat.ctx, state, overlay, area)
+      else if (overlay === 'resource-exhausted') {
+        const seen = new Set<number>()
+        this.heat.ctx.fillStyle = '#ed795cd9'
+        for (const kind of naturalResources) for (const key of Object.keys(state.industry?.deposits[kind] ?? {})) {
+          const index = Number(key)
+          const x = index % state.map.width - area.x, y = Math.floor(index / state.map.width) - area.y
+          if (x < 0 || x >= width || y < 0 || y >= height || seen.has(index)) continue
+          seen.add(index)
+          if (resourceLayerColor(state, index, overlay)) this.heat.ctx.fillRect(x, y, 1, 1)
+        }
+      } else if (isIndustryOverlay(overlay) && overlay.startsWith('industry-')) {
+        for (const building of state.buildings) {
+          const x = building.x - area.x, y = building.y - area.y
+          if (x + building.width <= 0 || x >= width || y + building.height <= 0 || y >= height) continue
+          const color = resourceLayerColor(state, building.y * state.map.width + building.x, overlay)
+          if (!color) continue
+          this.heat.ctx.fillStyle = color
+          this.heat.ctx.fillRect(x, y, building.width, building.height)
+        }
+      }
+      else if (isIndustryOverlay(overlay)) {
+        for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+          const x = area.x + Math.min(area.width - 1, col * stride + Math.floor(stride / 2))
+          const y = area.y + Math.min(area.height - 1, row * stride + Math.floor(stride / 2))
+          const color = resourceLayerColor(state, y * state.map.width + x, overlay)
+          if (!color) continue
+          this.heat.ctx.fillStyle = color
+          this.heat.ctx.fillRect(col, row, 1, 1)
+        }
+      }
       else paintCoverageOverlay(this.heat.ctx, state, overlay, congestion, area)
     }
     this.ctx.imageSmoothingEnabled = false
-    this.ctx.drawImage(this.heat.canvas, area.x, area.y, area.width, area.height)
+    this.ctx.drawImage(this.heat.canvas, 0, 0, area.width / stride, area.height / stride, area.x, area.y, area.width, area.height)
   }
 
   private drawGrid(map: CityMap, area: Bounds, near: boolean) {
@@ -510,6 +550,7 @@ export class RenderSystem {
         for (const site of ground.scenery) {
           const tile = tileAt(state.map, site)
           if (tile?.road || tile?.building !== undefined || tile?.zone) continue
+          if (tile?.terrain === 'forest' && tile.forest < .18 && (site.kind === 'pine' || site.kind === 'oak' || site.kind === 'willow')) continue
           const pos = this.artPoint({ x: site.x + .5, y: site.y + .5 })
           if (!this.inFrame(pos.x, pos.y, unit, 48)) continue
           const sway = site.kind === 'rock' || site.kind === 'ore' ? 0 : Math.round(Math.sin(now / 750 + site.sway * 72))
@@ -528,7 +569,9 @@ export class RenderSystem {
         ctx.globalAlpha = item.alpha ?? 1
         if (sprite) {
           spriteDraw(ctx, sprite, x, y)
-          if (unit >= .65) for (const motion of sprite.motions) animateDetail(pixel, motion, x + motion.x - sprite.anchorX, y + motion.y - sprite.anchorY, now)
+          if (unit >= .65 && sprite.motions.length && hasActivity(state, item.building)) {
+            for (const motion of sprite.motions) animateDetail(pixel, motion, x + motion.x - sprite.anchorX, y + motion.y - sprite.anchorY, now)
+          }
         } else if (item.vehicle) actorDraw(pixel, item.vehicle, x, y, now)
       }
       ctx.globalAlpha = 1
@@ -571,10 +614,11 @@ export class RenderSystem {
       this.scene.forEach((item, index) => {
         const { sprite } = item
         if (!sprite || (item.alpha ?? 1) < .5) return
+        const glow = ambient.glow * (sprite.lights.length && hasActivity(state, item.building) ? 1 : .30)
         for (const light of sprite.lights) {
           const x = item.x + light.x - sprite.anchorX
           const y = item.y + light.y - sprite.anchorY
-          if (this.inFrame(x, y, unit, 8) && !covered(item, index, x, y)) pixelGlow(pixel, { ...light, x, y }, ambient.glow)
+          if (this.inFrame(x, y, unit, 8) && !covered(item, index, x, y)) pixelGlow(pixel, { ...light, x, y }, glow)
         }
       })
       if (state.map.layout === 'diorama') {
@@ -594,6 +638,16 @@ export class RenderSystem {
     else if (tool === 'power' || overlay === 'power') drawUtilityLines(ctx, state, 'powerLine', true)
     if (state.map.layout === 'diorama' && (tool === 'water' || overlay === 'water')) drawUtilityLines(ctx, state, 'waterPipe', true)
     if (isMagicOverlay(overlay) && (overlay === 'manaShortage' || overlay.startsWith('manaSupply-'))) drawMagicStatus(ctx, state, overlay, view)
+    if (isIndustryOverlay(overlay) && overlay.startsWith('industry-')) {
+      ctx.lineWidth = Math.max(.06, 1.3 / scale)
+      for (const building of state.buildings) {
+        if (building.x + building.width < view.x || building.y + building.height < view.y || building.x > view.x + view.width || building.y > view.y + view.height) continue
+        const color = resourceLayerColor(state, building.y * state.map.width + building.x, overlay)
+        if (!color) continue
+        ctx.strokeStyle = color
+        ctx.strokeRect(building.x + .06, building.y + .06, building.width - .12, building.height - .12)
+      }
+    }
     const incident = overlay === 'health' ? 'hospital' : overlay === 'crime' ? 'police' : undefined
     if (incident) drawIncidentMarkers(ctx, state, p, incident)
     for (const effect of options.demolitions ?? []) drawDemolition(ctx, effect, now)

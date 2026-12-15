@@ -5,6 +5,9 @@ import { createManaFields, ensureMagic, manaCapacity } from '../sim/ManaResource
 import { buildRoad, removeRoad } from '../sim/RoadSystem'
 import { editUtilityLine } from '../sim/UtilityLineSystem'
 import type { Bounds, Building, BuildingKind, Density, GameState, Point, RoadKind, Terrain } from '../sim/types'
+import { DEPOT_CAPACITY, WORKSHOP_BUFFER, type NaturalResource, type Quantities, type RecipeId } from '../sim/IndustryConfig'
+import { ensureIndustry, setDepot } from '../sim/IndustryState'
+import { setResourceSite } from '../sim/ResourceMap'
 
 export const ACADEMY_SEED = 7284
 export const ACADEMY_DAY = 90
@@ -33,11 +36,12 @@ export const academyDistricts = [
   { label: '魔導実習地区', center: { x: 35, y: 62 } },
   { label: '農業地区', center: { x: 51, y: 60 } },
   { label: '環境保護地区', center: { x: 35, y: 70 } },
+  { label: '産業実習地区', center: { x: 32, y: 81 } },
   { label: '研究地区予定地', center: { x: 60, y: 39 } },
   { label: '交易・物流地区予定地', center: { x: 64, y: 53 } },
 ] as const
 
-type Starter = { kind: BuildingKind; point: Point; name?: string; density?: Density; occupants?: number; variant?: number; condition?: number }
+type Starter = { kind: BuildingKind; point: Point; name?: string; density?: Density; occupants?: number; variant?: number; condition?: number; recipe?: RecipeId }
 const fire: Starter = { kind: 'manaFire', point: academySites.fire, name: '学園の晶脈炉' }
 const water: Starter = { kind: 'manaWater', point: academySites.water, name: '学園の水の塔' }
 const wood: Starter = { kind: 'manaWood', point: academySites.wood, name: '学園の森の祭壇' }
@@ -67,7 +71,23 @@ const scenarios = {
   waterworks: {},
   civic: {},
 } satisfies Record<string, Setup>
-export type AcademyScenario = keyof typeof scenarios
+const industrialScenarios = ['geology', 'logging', 'sawmilling', 'broken-chain', 'powered-sawmill',
+  'growth-fields', 'limited-reserves', 'full-storage', 'artifice', 'industrial-city'] as const
+export type IndustryScenario = typeof industrialScenarios[number]
+export type AcademyScenario = keyof typeof scenarios | IndustryScenario
+const isIndustryScenario = (scenario: AcademyScenario): scenario is IndustryScenario =>
+  (industrialScenarios as readonly string[]).includes(scenario)
+
+const position = (x: number, y: number): Point => ({ x, y })
+export const industrySites = {
+  forest: position(17, 85), timber: position(15, 82), saw: position(21, 79), quarry: position(26, 82),
+  iron: position(35, 82), richIron: position(36, 86), smelter: position(34, 78), stoneWorks: position(28, 79),
+  parts: position(40, 79), device: position(43, 78), warehouse: position(32, 79),
+  farm: position(47, 82), vegetables: position(54, 82), food: position(49, 79),
+  crystalFire: position(14, 86), crystalWater: position(43, 86), crystalWood: position(58, 82),
+  manaFire: position(16, 78), manaWater: position(49, 86), manaWood: position(55, 86),
+  towerWest: position(23, 82), towerEast: position(45, 82), remoteTimber: position(20, 87),
+} as const
 
 export function academyGame(state: GameState) {
   return new GameSystem(state, 'diorama', 100, { incidents: false })
@@ -96,8 +116,8 @@ function install(state: GameState, site: Starter): Building {
   if (!plan.building) throw new Error(`${site.kind} ${site.point.x},${site.point.y} ${plan.message}`)
   Object.assign(plan.building, { name: site.name, builtAt: ACADEMY_DAY - 60, readyAt: ACADEMY_DAY,
     occupants: Math.min(plan.building.capacity, site.occupants ?? 0),
-    variant: site.variant ?? plan.building.variant, condition: site.condition ?? 1 })
-  commitBuilding(state, plan)
+    variant: site.variant ?? plan.building.variant, condition: site.condition ?? 1, recipe: site.recipe })
+  commitBuilding(state, { ...plan, materials: undefined })
   return state.buildings.at(-1)!
 }
 
@@ -143,6 +163,103 @@ function campus(state: GameState, scenario: AcademyScenario) {
   state.map.landmarks.push(...academyDistricts.map(({ label, center }) => ({ ...center, name: label, kind: 'land' as const })))
 }
 
+const initialMaterials: Quantities = { stone: 100, planks: 75, iron: 30, materials: 45 }
+const resourcePlots = {
+  timber: { x: 14, y: 84, width: 8, height: 4 },
+  stone: { x: 26, y: 84, width: 6, height: 4 },
+  ore: { x: 35, y: 85, width: 6, height: 4 },
+  fireCrystal: { x: 16, y: 90, width: 6, height: 4 },
+  waterCrystal: { x: 42, y: 90, width: 6, height: 3 },
+  woodCrystal: { x: 58, y: 84, width: 6, height: 5 },
+} as const
+
+function industrialTraining(state: GameState, scenario: IndustryScenario) {
+  const site = industrySites
+  shape(state, { x: 9, y: 72, width: 59, height: 24 }, 'grass', 7)
+  shape(state, resourcePlots.timber, 'forest', 12, .95)
+  shape(state, resourcePlots.stone, 'grass', 22)
+  shape(state, resourcePlots.ore, 'grass', 26)
+  shape(state, resourcePlots.fireCrystal, 'grass', 27)
+  shape(state, resourcePlots.woodCrystal, 'forest', 14, .95)
+  shape(state, { x: 48, y: 90, width: 7, height: 5 }, 'water', -4)
+  shape(state, { x: 55, y: 90, width: 7, height: 4 }, 'forest', 12, .95)
+  shape(state, { x: 15, y: 73, width: 6, height: 4 }, 'grass', 23)
+  lay(state, position(12, 62), position(12, 89), 'cobble')
+  lay(state, position(12, 81), position(65, 81), 'cobble')
+  lay(state, position(12, 89), position(65, 89), 'street')
+  if (scenario === 'broken-chain') for (let y = 85; y <= 87; y++) removeRoad(state, position(12, y))
+  for (const x of [17, 23, 29, 35, 41, 47]) install(state, { kind: 'residential', point: position(x, 47), density: 'medium', occupants: 20 })
+  state.map.center = position(32, 81)
+  setDepot(state, position(12, 81), initialMaterials)
+  for (const [kind, area] of Object.entries(resourcePlots)) {
+    for (const point of occupiedPoints(area)) setResourceSite(state, point, kind as NaturalResource, 100, 100)
+  }
+  for (const point of occupiedPoints({ x: 35, y: 90, width: 7, height: 4 })) setResourceSite(state, point, 'ore', 115)
+  for (const point of occupiedPoints({ ...site.farm, width: 4, height: 4 })) setResourceSite(state, point, 'grain', 25)
+  for (const point of occupiedPoints({ ...site.vegetables, width: 4, height: 4 })) setResourceSite(state, point, 'vegetables', 25)
+  if (scenario === 'limited-reserves') {
+    for (const point of occupiedPoints({ x: 32, y: 79, width: 10, height: 10 })) setResourceSite(state, point, 'ore', 0, 0, 0)
+    setResourceSite(state, position(36, 85), 'ore', 45, 2)
+    for (const point of occupiedPoints(resourcePlots.timber)) setResourceSite(state, point, 'timber', 100, 12)
+  }
+
+  const ready = (kind: BuildingKind, point: Point, recipe?: RecipeId) => install(state, { kind, point, recipe })
+  if (['sawmilling', 'powered-sawmill', 'limited-reserves', 'full-storage', 'artifice', 'industrial-city'].includes(scenario)) ready('loggingCamp', site.timber)
+  if (scenario === 'broken-chain') ready('loggingCamp', site.remoteTimber)
+  if (scenario === 'powered-sawmill' || scenario === 'broken-chain' || scenario === 'artifice') ready('sawmill', site.saw)
+  if (scenario === 'limited-reserves') ready('ironMine', site.iron)
+  if (scenario === 'growth-fields') ready('farm', site.farm)
+  if (scenario === 'artifice' || scenario === 'industrial-city') {
+    ready('quarry', site.quarry)
+    ready('ironMine', site.iron)
+    ready('smelter', site.smelter)
+    ready('crystalMine', site.crystalFire, 'fireCrystal')
+    ready('crystalMine', site.crystalWater, 'waterCrystal')
+    ready('crystalMine', site.crystalWood, 'woodCrystal')
+    if (scenario === 'artifice') ready('partsWorks', site.parts)
+  }
+
+  const wire = (a: Point, b: Point) => {
+    const out = editUtilityLine(state, a, b, 'powerLine', false, true)
+    if (!out.ok) throw new Error(out.message)
+  }
+  if (scenario === 'powered-sawmill') {
+    ready('manaFire', site.manaFire)
+    ready('manaTower', site.towerWest)
+    pipe(state, 81, 15, 18)
+    pipe(state, 81, 21, 40)
+  }
+  if (scenario === 'growth-fields') {
+    ready('manaTower', site.towerEast)
+    ready('manaWater', site.manaWater)
+    ready('manaWood', site.manaWood)
+    pipe(state, 81, 42, 58)
+    pipe(state, 89, 48, 52)
+    pipe(state, 89, 55, 59)
+    wire(position(48, 81), position(48, 83))
+    wire(position(48, 86), position(48, 89))
+    wire(position(57, 81), position(57, 83))
+    wire(position(57, 86), position(57, 89))
+  }
+  if (scenario === 'artifice' || scenario === 'industrial-city') {
+    ready('manaFire', site.manaFire)
+    ready('manaWater', site.manaWater)
+    ready('manaWood', site.manaWood)
+    ready('manaTower', site.towerWest)
+    ready('manaTower', site.towerEast)
+    pipe(state, 81, 15, 63)
+    pipe(state, 89, 16, 63)
+    wire(position(62, 81), position(62, 89))
+  }
+  const stock: Quantities = scenario === 'powered-sawmill' ? { timber: 185 } : scenario === 'full-storage'
+    ? { timber: DEPOT_CAPACITY } : scenario === 'artifice' || scenario === 'industrial-city' ? initialMaterials : {}
+  setDepot(state, position(12, 81), stock)
+  if (scenario === 'full-storage') {
+    const logger = state.buildings.find(building => building.kind === 'loggingCamp')!
+    ensureIndustry(state).stores['b' + logger.id] = { anchor: logger.entrance!, stock: { timber: WORKSHOP_BUFFER } }
+  }
+}
+
 export function createAcademyCity(scenario: AcademyScenario): GameSystem {
   const { state } = new GameSystem(ACADEMY_SEED, 'diorama', 100)
   state.name = 'アルカナ学園都市'
@@ -150,7 +267,9 @@ export function createAcademyCity(scenario: AcademyScenario): GameSystem {
   state.funds = 100_000
   state.map.center = { x: 33, y: 34 }
   campus(state, scenario)
-  const setup: Setup = scenarios[scenario]
+  const industry = isIndustryScenario(scenario)
+  if (industry) industrialTraining(state, scenario)
+  const setup: Setup = industry ? {} : scenarios[scenario]
   for (const site of setup.buildings ?? []) install(state, site)
   if (setup.conduits === 'gap') {
     pipe(state, 62, 14, academySites.pipeStart.x)
@@ -172,5 +291,7 @@ export function createAcademyCity(scenario: AcademyScenario): GameSystem {
   }
   if (scenario === 'reserve') state.buildings.find(building => building.kind === 'manaStorage')!.manaStock = { FIRE: 12, WATER: 24 }
   state.funds = setup.funds ?? 40_000
-  return academyGame(state)
+  const game = academyGame(state)
+  if (industry) game.advance(1)
+  return game
 }

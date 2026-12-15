@@ -46,6 +46,8 @@ export function drawPlanBuilding(ctx: Canvas, building: Building) {
     water: blue, sewage: jade, waste: amber, school: indigo,
     hospital: coral, police: indigo, fire: coral,
     manaFire: coral, manaWater: blue, manaWood: jade, manaTower: indigo, manaStorage: amber, magicFarm: jade,
+    loggingCamp: amber, quarry: amber, ironMine: coral, crystalMine: indigo, sawmill: amber, smelter: coral,
+    materialsWorks: amber, foodWorks: jade, partsWorks: indigo, deviceWorks: indigo, warehouse: amber,
   }[kind]
   rect(ctx, 2, 4, 43, 43, '#527f8c66', 5)
   rect(ctx, 1, 1, 43, 43, '#f4f8eb', 5)
