@@ -140,7 +140,7 @@ export const bookEntries: readonly BookEntry[] = [
     id: `road-${id}`, title: spec.label, category: '操作', description: id === 'bridge' ? '水路を渡るときに使い、陸地と陸地をつなぎます。' : '道路ツールでドラッグして敷きます。接続と利用方向を確認できます。',
     facts: [['建設費／マス', money(spec.cost)], ['月間維持費／マス', money(spec.upkeep)], ['初期制限速度', `${spec.speed} km/h`]], lesson: 'roads', keywords: '道路 敷設 接続 みち',
   })),
-  { id: 'camera', category: '操作', title: '地図の移動と拡大', description: 'ドラッグやWASDで移動。スクロールまたは＋／−で拡大縮小。建設中は右ドラッグかSpace＋ドラッグでも移動できます。', lesson: 'camera', keywords: 'カメラ ズーム 選択' },
+  { id: 'camera', category: '操作', title: '地図の移動と拡大', description: 'ドラッグやWASDで移動。スクロールまたは＋／−で拡大縮小。建設中は右ドラッグかSpace＋ドラッグでも移動できます。学園では「目印へ移動」で課題の場所へ移り、使う道具は自分で選びます。選び方は先生のヒントで確認できます。', lesson: 'camera', keywords: 'カメラ ズーム 選択 目印' },
   { id: 'priority', category: '操作', title: '供給優先順位', description: '魔導管理で順序を変更します。同順位で足りない場合は、需要量に応じて割合で配ります。', lesson: 'priority', keywords: '不足 配分 供給 充足' },
   { id: 'shortages', category: '操作', title: '魔力不足を調べる', description: '魔導管理の不足施設から対象に移動できます。属性の不足、管の断線、塔の範囲外、施設や労働力の不足を個別に調べます。', lesson: 'shortages', keywords: '警告 断線 接続 理由' },
   { id: 'finances', category: '操作', title: '税収と維持費', description: '収支は月初に資金へ反映されます。税率は財政で変えられます。税率を上げると需要が冷え込む場合があります。', lesson: 'finances', keywords: '税金 経済 予算 資金' },

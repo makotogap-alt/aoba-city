@@ -122,7 +122,7 @@ function Game() {
         example={() => { titleExample.current = true; city.openExample(); setMenu(false) }} />
         : city.scenic ? <button className="window scene-exit" title="景観モードを終了（H）" onClick={city.toggleScenic}><Eye size={16} />景観モードを終了</button> : <>
       <TopBar city={city} />
-      <DemandCard city={city} />
+      {!city.isAcademy && <DemandCard city={city} />}
       <SidePanel city={city} onTutorial={() => toggleTutorial(true)} onBook={id => setBook(id ?? '')} onAcademy={goAcademy} onTitle={toTitle} onLeaveExample={returnFromExample} />
       {city.isAcademy
         ? <AcademyPanel city={city} course={course} exit={toTitle} openBook={id => setBook(id ?? '')} />
@@ -149,7 +149,7 @@ function Game() {
       <BuildPanel city={city} />
       <BuildToolbar city={city} />
       <MiniMap city={city} viewMode={viewMode} onViewMode={chooseView} />
-      <HintBar building={city.canBuild && !city.moveMode} />
+      {!city.isAcademy && <HintBar building={city.canBuild && !city.moveMode} />}
       </>}
       {city.message && <div className={`window toast ${city.message.ok ? 'success' : 'error'}`} key={city.message.id} role="status">
         {city.message.ok ? <Check size={16} /> : <CircleAlert size={16} />}{city.message.text}
